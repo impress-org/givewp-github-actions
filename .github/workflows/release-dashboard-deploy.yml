@@ -283,7 +283,7 @@ jobs:
             # Pinned to the head of stellarwp/plugin-toolbox#39 until it is merged.
             -   name: Publish the zip to Herald
                 if: env.HERALD_CONFIGURED == 'true' && steps.merge.outputs.already-published == 'no'
-                uses: stellarwp/plugin-toolbox/.github/actions/herald-publish@452e5fab5e015f050a569cb63b02a8fedd6a67a0
+                uses: stellarwp/plugin-toolbox/.github/actions/herald-publish@4435824bbe666b1738a4a108d22c104d79ca8654
                 with:
                     herald-url: ${{ inputs.herald_url }}
                     product-slug: ${{ inputs.herald_slug || inputs.plugin_slug }}
