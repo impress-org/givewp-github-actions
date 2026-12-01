@@ -156,12 +156,12 @@ jobs:
                     fi
 
             # The merges go through the GitHub API, so no checkout is needed before this step. Pinned,
-            # like the Herald step and release-publish below, to the head of stellarwp/plugin-toolbox#39
-            # until it is merged: the three write one list to the job summary. Switch to @v1 once
-            # plugin-toolbox publishes a release.
+            # like the Herald step and release-publish below, to the commit that merged
+            # stellarwp/plugin-toolbox#39: the three write one list to the job summary. Switch to @v1
+            # once plugin-toolbox publishes a release.
             -   name: Merge the release into master and master back into develop
                 id: merge
-                uses: stellarwp/plugin-toolbox/.github/actions/release-merge@c8fb53ff3a75cddeccf5a0321166f949ba2ed0a7
+                uses: stellarwp/plugin-toolbox/.github/actions/release-merge@442611fdedd2fb5c6b922ed4a29f838fe3d4b4ee
                 with:
                     branch: ${{ inputs.branch }}
                     # The commit the run was started on: a push to the branch after the dispatch is refused
@@ -281,10 +281,10 @@ jobs:
             # a failed upload leaves no release behind. The action reads the version inside the zip and
             # refuses one that is not the version being released. Skipped like the site writes on a
             # retry of a published version, which would replace a zip customers are downloading.
-            # Pinned to the head of stellarwp/plugin-toolbox#39 until it is merged.
+            # Pinned to the commit that merged stellarwp/plugin-toolbox#39.
             -   name: Publish the zip to Herald
                 if: env.HERALD_CONFIGURED == 'true' && steps.merge.outputs.already-published == 'no'
-                uses: stellarwp/plugin-toolbox/.github/actions/herald-publish@c8fb53ff3a75cddeccf5a0321166f949ba2ed0a7
+                uses: stellarwp/plugin-toolbox/.github/actions/herald-publish@442611fdedd2fb5c6b922ed4a29f838fe3d4b4ee
                 with:
                     herald-url: ${{ inputs.herald_url }}
                     product-slug: ${{ inputs.herald_slug || inputs.plugin_slug }}
@@ -298,7 +298,7 @@ jobs:
             # skipped, so a run can be repeated.
             -   name: Publish the GitHub release
                 id: publish
-                uses: stellarwp/plugin-toolbox/.github/actions/release-publish@c8fb53ff3a75cddeccf5a0321166f949ba2ed0a7
+                uses: stellarwp/plugin-toolbox/.github/actions/release-publish@442611fdedd2fb5c6b922ed4a29f838fe3d4b4ee
                 with:
                     version: ${{ steps.merge.outputs.version }}
                     target: ${{ steps.merge.outputs.base-sha }}
