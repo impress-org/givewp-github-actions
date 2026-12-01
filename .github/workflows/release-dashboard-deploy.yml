@@ -6,6 +6,12 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # publishes the GitHub release for the version at that commit with the zip attached, and finishes with
 # the translations and the Slack announcement.
 #
+# Where the HERALD_API_KEY secret exists, the same zip goes to Herald too, before the GitHub release:
+# the version is published there as a version of the add-on's product. The secret is a Herald key
+# of scope ci, meant to be set once for the organization. Without it the step is skipped and the
+# deploy goes on as before. An add-on whose product has another slug in Herald passes `herald_slug`.
+# The Herald address is `herald_url`, the production one unless a caller passes another to test.
+#
 # givewp-release.yml stays the path for a release published by hand on GitHub: it runs on the
 # `release` event and reads the tag, the upload URL and the notes from that event. This workflow has
 # no release event, so it takes the version as an input, publishes the release itself and reads the
@@ -79,6 +85,16 @@ on:
                 type: boolean
                 required: false
                 default: true
+            herald_slug:
+                description: 'Slug of the product in Herald, when it is not plugin_slug (give-recurring is give-recurring-donations there)'
+                type: string
+                required: false
+                default: ''
+            herald_url:
+                description: 'Address of the Herald instance. The production one; pass a staging address to test'
+                type: string
+                required: false
+                default: 'https://herald.nexcess.com'
         secrets:
             GIVEWP_DOWNLOADS_PATH:
                 required: true
@@ -108,6 +124,8 @@ on:
                 required: true
             SLACK_ANNOUNCEMENT_WEBHOOK:
                 required: true
+            HERALD_API_KEY:
+                required: false
 
 jobs:
     deploy:
@@ -117,6 +135,10 @@ jobs:
             contents: write # release-merge writes the merges, release-publish creates the release
             pull-requests: write
             repository-projects: write
+        # The secrets context is not available in a step's `if`, so whether the caller has the Herald
+        # key is decided here.
+        env:
+            HERALD_CONFIGURED: ${{ secrets.HERALD_API_KEY != '' }}
 
         steps:
             # The caller's run has to be on the release branch it merges, as the dashboard starts it: the
@@ -252,6 +274,21 @@ jobs:
                 env:
                     ZIP_NAME: ${{ inputs.zip_name }}
                 run: cp release.zip "$ZIP_NAME.zip"
+
+            # The zip goes to Herald and the version is published there, before the GitHub release, so
+            # a failed upload leaves no release behind. The action reads the version inside the zip and
+            # refuses one that is not the version being released. Skipped like the site writes on a
+            # retry of a published version, which would replace a zip customers are downloading.
+            # Pinned to the head of stellarwp/plugin-toolbox#39 until it is merged.
+            -   name: Publish the zip to Herald
+                if: env.HERALD_CONFIGURED == 'true' && steps.merge.outputs.already-published == 'no'
+                uses: stellarwp/plugin-toolbox/.github/actions/herald-publish@913f463dbc44ceb36a8c1a7eca874534e9412888
+                with:
+                    herald-url: ${{ inputs.herald_url }}
+                    product: ${{ inputs.herald_slug || inputs.plugin_slug }}
+                    version: ${{ steps.merge.outputs.version }}
+                    zip: ${{ inputs.zip_name }}.zip
+                    api-key: ${{ secrets.HERALD_API_KEY }}
 
             -   name: Publish the GitHub release
                 id: publish
