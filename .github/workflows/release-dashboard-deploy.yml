@@ -8,8 +8,11 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 #
 # Where the HERALD_API_KEY secret exists, the same zip goes to Herald too, before the GitHub release:
 # the version is published there as a version of the add-on's product. The secret is a Herald key
-# of scope ci, meant to be set once for the organization. Without it the step is skipped and the
-# deploy goes on as before. An add-on whose product has another slug in Herald passes `herald_slug`.
+# of scope ci, meant to be an organization secret given to selected repositories: the add-ons whose
+# product exists in Herald. A repository the secret does not reach skips the step and deploys as
+# before. An add-on whose product has another slug in Herald passes `herald_slug` before it gets the
+# secret: with the secret and a slug Herald does not have, the deploy stops at the Herald step, after
+# the writes to GiveWP.com and before the GitHub release.
 # The Herald address is `herald_url`, the production one unless a caller passes another to test.
 #
 # givewp-release.yml stays the path for a release published by hand on GitHub: it runs on the
@@ -266,10 +269,8 @@ jobs:
                     TRANSLATIONS_DEPLOY_SSH_KEY: ${{ secrets.TRANSLATIONS_DEPLOY_SSH_KEY }}
                     TRANSLATIONS_DEPLOY_POT_LOCATION: ${{ secrets.TRANSLATIONS_DEPLOY_POT_LOCATION }}
 
-            # The GitHub release, at the commit the merge left master on, titled with the version, with
-            # GitHub's generated notes and the zip attached under its name on GiveWP.com. Published after
-            # the deploy, so a failed build or deploy leaves no release; a version already published is
-            # skipped, so a run can be repeated.
+            # The zip under its name on GiveWP.com: the file the Herald step uploads and the GitHub release
+            # attaches.
             -   name: Name the release asset
                 env:
                     ZIP_NAME: ${{ inputs.zip_name }}
@@ -290,6 +291,10 @@ jobs:
                     zip: ${{ inputs.zip_name }}.zip
                     api-key: ${{ secrets.HERALD_API_KEY }}
 
+            # The GitHub release, at the commit the merge left master on, titled with the version, with
+            # GitHub's generated notes and the zip attached under its name on GiveWP.com. Published after
+            # the deploy, so a failed build or deploy leaves no release; a version already published is
+            # skipped, so a run can be repeated.
             -   name: Publish the GitHub release
                 id: publish
                 uses: stellarwp/plugin-toolbox/.github/actions/release-publish@c71c3832596c732ef5021c0183b1d65139aacb29
