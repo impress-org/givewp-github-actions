@@ -26,9 +26,14 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # through its release-publish action, after the build and the deploy to GiveWP.com, so the release is
 # only public once the zip is on it and a failed build or deploy leaves no release behind. Every step
 # is safe to run again after a late failure: a branch that already holds the release merges as a no-op
-# and an existing release is skipped. A merge conflict fails the run before anything is published, with
-# a MERGE_CONFLICT line the dashboard reads; resolve it on the branch named, push, and run the step
-# again.
+# and an existing release is skipped.
+#
+# The two merges are written together or not at all. A merge conflict on either branch fails the run
+# with master and develop as they were, before anything is published, with a MERGE_CONFLICT line the
+# dashboard reads. To resolve it, merge the release branch into master by hand, then master into
+# develop, resolve the conflict and push both branches. In a repository that deletes the head branch
+# of a merged pull request, GitHub then deletes the release branch: restore it on the pull request.
+# Then run the step again: it finds the merges done and goes on with the build.
 #
 # An add-on calls this file from a thin `release-dashboard-deploy.yml` of its own, dispatched by the
 # dashboard on the release branch with `branch` and `version`:
@@ -135,7 +140,7 @@ jobs:
         name: Merge, Build & Release Plugin
         runs-on: blacksmith-4vcpu-ubuntu-2404
         permissions:
-            contents: write # release-merge writes the merges, release-publish creates the release
+            contents: write # release-merge writes its temporary branches and the merges, release-publish creates the release
             pull-requests: write
             repository-projects: write
         # The secrets context is not available in a step's `if`, so whether the caller has the Herald
@@ -155,13 +160,15 @@ jobs:
                         exit 1
                     fi
 
-            # The merges go through the GitHub API, so no checkout is needed before this step. Pinned,
-            # like the Herald step and release-publish below, to the commit that merged
-            # stellarwp/plugin-toolbox#39: the three write one list to the job summary. Switch to @v1
-            # once plugin-toolbox publishes a release.
+            # The merges go through the GitHub API, so no checkout is needed before this step. Each merge is
+            # made on a temporary branch under release-merge/, then master and develop move to their merge
+            # commits in one update, and the step deletes the temporary branches. Pinned to the head of
+            # stellarwp/plugin-toolbox#41, which adds that. The Herald step and release-publish below stay
+            # at the commit that merged stellarwp/plugin-toolbox#39; the three write one list to the job
+            # summary. Switch to @v1 once plugin-toolbox publishes a release.
             -   name: Merge the release into master and master back into develop
                 id: merge
-                uses: stellarwp/plugin-toolbox/.github/actions/release-merge@442611fdedd2fb5c6b922ed4a29f838fe3d4b4ee
+                uses: stellarwp/plugin-toolbox/.github/actions/release-merge@b0a001422649a6ee54de08c7749943f6446f0642
                 with:
                     branch: ${{ inputs.branch }}
                     # The commit the run was started on: a push to the branch after the dispatch is refused
