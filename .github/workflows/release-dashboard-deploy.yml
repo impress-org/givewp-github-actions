@@ -19,8 +19,8 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # `release` event and reads the tag, the upload URL and the notes from that event. This workflow has
 # no release event, so it takes the version as an input, publishes the release itself and reads the
 # notes back from it with `gh release view`. A release this workflow publishes does not start the
-# caller's release.yml: GitHub does not run workflows for events caused by a workflow's own
-# GITHUB_TOKEN, so a release is never deployed twice.
+# caller's deploy-on-github-release.yml: GitHub does not run workflows for events caused by a
+# workflow's own GITHUB_TOKEN, so a release is never deployed twice.
 #
 # The merges run through the shared release-merge action in stellarwp/plugin-toolbox and the release
 # through its release-publish action, after the build and the deploy to GiveWP.com, so the release is
@@ -43,8 +43,8 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 #      head branch of a merged pull request. The deploy is started on the release branch, so the
 #      release branch has to exist.
 #   5. Run the add-on's deploy again: click Retry on the dashboard, or start the add-on's
-#      `release-dashboard-deploy.yml` by hand on the release branch. The new run finds both merges
-#      done, merges nothing and goes on with the build.
+#      `release.yml` by hand on the release branch. The new run finds both merges done, merges
+#      nothing and goes on with the build.
 #
 # Until the GitHub release is published, a retry needs the last commit of master to be the merge of
 # the release branch. The run or a person can have made that merge. Between the merge and the retry,
@@ -64,8 +64,8 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # message gives the two ways to go on: finish the release by hand at the merge commit, or release
 # another version.
 #
-# An add-on calls this file from a thin `release-dashboard-deploy.yml` of its own, dispatched by the
-# dashboard on the release branch with `branch` and `version`:
+# An add-on calls this file from a thin `release.yml` of its own, dispatched by the dashboard on the
+# release branch with `branch` and `version`:
 #
 #   on:
 #     workflow_dispatch:
