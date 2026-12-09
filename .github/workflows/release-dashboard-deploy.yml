@@ -47,11 +47,15 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 #      done, merges nothing and goes on with the build.
 #
 # Until the GitHub release is published, a retry needs the last commit of master to be the merge of
-# the release branch. The run or a person can have made that merge.
+# the release branch. The run or a person can have made that merge. Between the merge and the retry,
+# push nothing else to master.
 #
-# Between the merge and the retry, push nothing else to master. If something still has to change,
+# If the run stopped at a merge conflict and something still has to change after the merge by hand,
 # commit the change to the release branch. Then merge the release branch into master again, merge
 # master into develop, and push master and develop.
+#
+# If the run failed after it wrote this version to GiveWP.com, retry it with the release branch as it
+# is. People can already have this version, so release a change as another version.
 #
 # If master received any other commit after the merge, the retry is refused before anything is built.
 # A commit that is not part of this release is then never published under this version. The error
