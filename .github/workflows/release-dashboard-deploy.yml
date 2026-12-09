@@ -55,7 +55,9 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # master into develop, and push master and develop.
 #
 # If the run failed after it wrote this version to GiveWP.com, retry it with the release branch as it
-# is. People can already have this version, so release a change as another version.
+# is. The deploy writes the version to GiveWP.com first and to Herald after that, and people can
+# already have it from either. A retry uploads the zip to both again, so a change made now would
+# replace the code of this version. Release the change as another version.
 #
 # If master received any other commit after the merge, the retry is refused before anything is built.
 # A commit that is not part of this release is then never published under this version. The error
