@@ -1,0 +1,281 @@
+name: Addon E2E Tests
+
+# GiveWP's Playwright suite, run from an add-on's repository with the add-on's branch active: it
+# catches an add-on change breaking against core. The opposite direction, a core change breaking an
+# add-on, is core's own E2E workflow.
+#
+# The add-on is built the way givewp-release.yml builds the zip customers install, from the commit
+# that called this workflow. The suite then runs twice, against GiveWP's latest release (its give.zip
+# asset) and against `givewp_branch` built from source. The specs always come from a GiveWP checkout
+# of the same version, so a spec never tests a feature the plugin under it does not have.
+#
+# Nothing here needs a secret: the caller's GITHUB_TOKEN checks out the add-on, and GiveWP is public.
+#
+# GiveWP's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
+# add-on. Specs the add-on keeps in its own `tests/e2e/` run in the same suite, against the same site,
+# importing GiveWP's helpers as `@givewp/e2e-utils/<file>`.
+
+on:
+    workflow_call:
+        inputs:
+            addon_slug:
+                description: "Addon Slug: the plugin directory, as in the release zip"
+                required: true
+                type: string
+            givewp_branch:
+                description: "GiveWP Branch"
+                required: false
+                type: string
+                default: develop
+
+# A new push to a pull request cancels the run still going for the older commit. Every other run
+# gets a group of its own from its run id, so it is never cancelled. github.workflow is the caller's
+# name here, so the suffix keeps this group apart from any group the caller declares itself; the
+# same group in both would leave the call waiting on its own caller.
+concurrency:
+    group: ${{ github.workflow }}-addon-e2e-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    # Built once, on its own: the add-on builds on Node 18 like its release, while GiveWP needs the
+    # Node its .nvmrc names.
+    build:
+        name: Build the add-on
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+
+        # The job reads the add-on checkout and builds it, nothing else.
+        permissions:
+            contents: read
+
+        steps:
+            - name: Checkout Addon
+              uses: actions/checkout@v7
+              with:
+                  # Nothing here pushes over git, and the job goes on to run third-party actions.
+                  persist-credentials: false
+
+            # The same build as givewp-release.yml. Composer and npm run when the add-on has them,
+            # which is what that workflow's install_*_packages inputs are set for in each caller.
+            - name: Set Up PHP
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: 7.4
+                  coverage: none
+              env:
+                  use_builds_cache: true
+
+            - name: Install composer dependencies
+              if: hashFiles('composer.json') != ''
+              uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+              with:
+                  composer-options: --no-dev
+
+            - name: Setup Node
+              if: hashFiles('package-lock.json') != ''
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 18
+
+            - name: Build assets
+              if: hashFiles('package-lock.json') != ''
+              run: |
+                  npm ci
+                  npm run build
+
+            # The directory the release zip wraps, with what .distignore keeps out of it kept out. The
+            # add-on's own specs travel next to it, since .distignore drops tests/.
+            - name: Generate plugin directory
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+              run: |
+                  # rsync creates the last directory of the destination, not its parents.
+                  mkdir -p "$RUNNER_TEMP/build/plugins"
+                  rsync -rc --exclude-from="$GITHUB_WORKSPACE/.distignore" --exclude="DOCKER_ENV" --exclude="docker_tag" --exclude="output.log" "$GITHUB_WORKSPACE/" "$RUNNER_TEMP/build/plugins/$SLUG/" --delete --delete-excluded
+                  if [ -d tests/e2e ]; then
+                      cp -R tests/e2e "$RUNNER_TEMP/build/e2e"
+                  fi
+
+            - name: Upload plugin directory
+              uses: actions/upload-artifact@v7
+              with:
+                  name: addon-e2e-build
+                  path: ${{ runner.temp }}/build/
+                  # A dotfile the release zip ships has to reach the test site too.
+                  include-hidden-files: true
+                  retention-days: 1
+
+    e2e:
+        name: ${{ matrix.givewp == 'release' && 'e2e (GiveWP latest release)' || format('e2e (GiveWP {0})', inputs.givewp_branch) }}
+        needs: build
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+
+        # The job reads the checkouts and runs the browser tests, nothing else.
+        permissions:
+            contents: read
+
+        strategy:
+            # A failure against the release and a pass against the branch is a finding in itself.
+            fail-fast: false
+            matrix:
+                givewp: [release, branch]
+
+        steps:
+            # The release run checks out the tag of the release it installs, so its specs match it.
+            - name: Resolve the GiveWP ref
+              id: givewp
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GIVEWP: ${{ matrix.givewp }}
+                  BRANCH: ${{ inputs.givewp_branch }}
+              run: |
+                  if [ "$GIVEWP" = release ]; then
+                      ref=$(gh release view --repo impress-org/givewp --json tagName --jq .tagName)
+                  else
+                      ref=$BRANCH
+                  fi
+                  echo "GiveWP ref: $ref"
+                  echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+            - name: Check out GiveWP ${{ steps.givewp.outputs.ref }}
+              uses: actions/checkout@v7
+              with:
+                  repository: impress-org/givewp
+                  ref: ${{ steps.givewp.outputs.ref }}
+                  path: give
+                  persist-credentials: false
+
+            # Some Blacksmith hosts do not start the Docker daemon for a job that declares no
+            # service containers, so start it here and wait until it answers.
+            - name: Start Docker
+              run: sudo systemctl start docker && timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+
+            # The images wp-env pulls when it starts, pulled in the background so the download
+            # overlaps with the build. A failed pull only means wp-env pulls the image itself.
+            - name: Start pulling the wp-env Docker images
+              continue-on-error: true
+              env:
+                  IMAGES: wordpress wordpress:cli mariadb:lts
+              run: |
+                  (
+                      set +e
+                      for image in $IMAGES; do
+                          docker pull --quiet "$image" || echo "Could not pull $image, wp-env will pull it." &
+                      done
+                      wait
+                      touch "$RUNNER_TEMP/docker-pull.done"
+                  ) > "$RUNNER_TEMP/docker-pull.log" 2>&1 < /dev/null &
+
+            # The branch run builds GiveWP as core's E2E job does. The plugin will not boot without
+            # the Strauss-prefixed vendor directory Composer's post-install-cmd produces.
+            - name: Set Up PHP
+              if: matrix.givewp == 'branch'
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: 7.4
+                  coverage: none
+              env:
+                  use_builds_cache: true
+
+            - name: Install composer dependencies for GiveWP Core
+              if: matrix.givewp == 'branch'
+              uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+              with:
+                  working-directory: give
+                  composer-options: --no-dev
+
+            - name: Setup Node
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: give/.nvmrc
+                  cache: npm
+                  cache-dependency-path: give/package-lock.json
+
+            # Both runs need GiveWP's node_modules: Playwright and wp-env come from there.
+            - name: Install GiveWP's Node dependencies
+              working-directory: give
+              run: npm ci --prefer-offline --no-audit --no-fund
+
+            - name: Build GiveWP assets
+              if: matrix.givewp == 'branch'
+              working-directory: give
+              run: npm run build
+
+            # The release run installs the zip customers install, not the checkout beside it.
+            - name: Download the GiveWP release
+              if: matrix.givewp == 'release'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ steps.givewp.outputs.ref }}
+              run: |
+                  gh release download "$TAG" --repo impress-org/givewp --pattern give.zip --dir "$RUNNER_TEMP"
+                  unzip -q "$RUNNER_TEMP/give.zip" -d "$RUNNER_TEMP/givewp-release"
+
+            - name: Download the add-on
+              uses: actions/download-artifact@v8
+              with:
+                  name: addon-e2e-build
+                  path: ${{ runner.temp }}/build
+
+            # .wp-env.override.json outranks .wp-env.json: its plugins list replaces GiveWP's own,
+            # which is how the release run swaps the checkout for the zip, and wp-env activates every
+            # plugin it names, under its directory name. WP_DEBUG_DISPLAY goes off because a PHP
+            # notice printed into a REST response breaks its JSON and with it every spec.
+            #
+            # The add-on's specs import GiveWP's helpers as @givewp/e2e-utils, which GiveWP resolves
+            # only where it has tests/e2e-utils. A release from before that skips them with a warning
+            # rather than failing on an import the add-on could not have written any other way.
+            - name: Install the add-on next to GiveWP
+              working-directory: give
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+                  GIVEWP: ${{ matrix.givewp }}
+              run: |
+                  addon="$RUNNER_TEMP/build/plugins/$SLUG"
+                  givewp=$([ "$GIVEWP" = release ] && echo "$RUNNER_TEMP/givewp-release/give" || echo .)
+                  jq -n --arg givewp "$givewp" --arg addon "$addon" \
+                      '{plugins: [$givewp, $addon], config: {WP_DEBUG_DISPLAY: false}}' > .wp-env.override.json
+                  cat .wp-env.override.json
+                  echo "E2E_ADDONS=$SLUG" >> "$GITHUB_ENV"
+
+                  if [ -d "$RUNNER_TEMP/build/e2e" ]; then
+                      if [ -d tests/e2e-utils ]; then
+                          cp -R "$RUNNER_TEMP/build/e2e" "tests/e2e/$SLUG"
+                          echo "Add-on specs: $(cd "tests/e2e/$SLUG" && find . -name '*.spec.ts' | tr '\n' ' ')"
+                      else
+                          echo "::warning::This GiveWP has no tests/e2e-utils, so the add-on's own specs do not run against it."
+                      fi
+                  fi
+
+            # Gives the pulls started earlier up to two minutes, so wp-env does not start a second
+            # download of an image that is still coming. Never fails the job.
+            - name: Wait for the Docker image pulls
+              continue-on-error: true
+              timeout-minutes: 3
+              run: |
+                  for _ in $(seq 120); do
+                      [ -f "$RUNNER_TEMP/docker-pull.done" ] && break
+                      sleep 1
+                  done
+                  cat "$RUNNER_TEMP/docker-pull.log" 2>/dev/null || true
+
+            - name: Start WordPress environment
+              working-directory: give
+              run: npx wp-env start
+
+            - name: Install Playwright browsers
+              working-directory: give
+              run: npx playwright install chromium --with-deps
+
+            - name: Run E2E tests
+              working-directory: give
+              run: npm run test:e2e
+
+            - name: Upload artifacts on failure
+              uses: actions/upload-artifact@v7
+              if: failure()
+              with:
+                  name: e2e-artifacts-${{ matrix.givewp }}
+                  # Not all of artifacts/: that directory also holds the storage state, which carries
+                  # the logged-in admin cookie for the wp-env site.
+                  path: give/artifacts/test-results/
+                  retention-days: 7

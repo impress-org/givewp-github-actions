@@ -1,0 +1,50 @@
+# Add-on E2E tests
+
+`.github/workflows/addon-e2e-tests.yml` runs GiveWP's Playwright suite from an add-on's repository,
+with the add-on built from the branch that called it. It is the browser-test sibling of
+`addon-tests.yml`, and takes the same `addon_slug` and `givewp_branch` inputs.
+
+Add it to an add-on as `.github/workflows/e2e-tests.yml`:
+
+```yaml
+name: E2E Tests
+
+on:
+    push:
+        branches: [master, develop]
+    pull_request:
+    workflow_dispatch:
+
+jobs:
+    e2e:
+        uses: impress-org/givewp-github-actions/.github/workflows/addon-e2e-tests.yml@master
+        permissions:
+            contents: read
+        with:
+            addon_slug: give-fee-recovery
+            givewp_branch: develop
+```
+
+No secrets: the add-on's own `GITHUB_TOKEN` checks it out, and GiveWP is public.
+
+What a run does:
+
+- Builds the add-on as `givewp-release.yml` builds its release zip: Composer without dev
+  dependencies, `npm ci` and `npm run build` on Node 18, then everything `.distignore` keeps out
+  left out. Composer and npm only run when the add-on has a `composer.json` or `package-lock.json`.
+  `addon_slug` is the directory that zip unpacks to.
+- Runs the suite twice: against GiveWP's latest release (its `give.zip`) and against
+  `givewp_branch` built from source. Each run takes its specs from the same GiveWP version.
+- Sets `E2E_ADDONS` to `addon_slug`, so GiveWP's `tests/e2e/addon-<slug>.spec.ts` runs when there
+  is one.
+- On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<run>`.
+
+## The add-on's own specs
+
+Specs in the add-on's `tests/e2e/` (`*.spec.ts`, plus any files they import) are copied into
+GiveWP's suite as `tests/e2e/<slug>/` and run with it, on the same site. Import GiveWP's helpers as
+`@givewp/e2e-utils/<file>` and the fixtures from `@wordpress/e2e-test-utils-playwright`; GiveWP's
+own `node_modules` and config are used, so the add-on needs no Playwright setup of its own.
+
+`@givewp/e2e-utils` only exists in a GiveWP that has `tests/e2e-utils/`. Against an older one, the
+add-on's specs are skipped with a warning on the run, and GiveWP's specs still run.
