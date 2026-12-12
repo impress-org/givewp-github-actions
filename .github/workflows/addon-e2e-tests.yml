@@ -38,7 +38,7 @@ on:
 # name here, so the suffix keeps this group apart from any group the caller declares itself; the
 # same group in both would leave the call waiting on its own caller.
 concurrency:
-    group: ${{ github.workflow }}-addon-e2e-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+    group: ${{ github.workflow }}-addon-e2e-${{ inputs.addon_slug }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -85,7 +85,7 @@ jobs:
               if: hashFiles('package-lock.json') != ''
               run: |
                   npm ci
-                  npm run build
+                  npm run build --if-present
 
             # The directory the release zip wraps, with what .distignore keeps out of it kept out. The
             # add-on's own specs travel next to it, since .distignore drops tests/.
@@ -103,14 +103,15 @@ jobs:
             - name: Upload plugin directory
               uses: actions/upload-artifact@v7
               with:
-                  name: addon-e2e-build
+                  name: addon-e2e-build-${{ inputs.addon_slug }}
                   path: ${{ runner.temp }}/build/
                   # A dotfile the release zip ships has to reach the test site too.
                   include-hidden-files: true
-                  retention-days: 1
+                  # Long enough to re-run a failed e2e job, which downloads it again.
+                  retention-days: 7
 
     e2e:
-        name: ${{ matrix.givewp == 'release' && 'e2e (GiveWP latest release)' || format('e2e (GiveWP {0})', inputs.givewp_branch) }}
+        name: ${{ matrix.givewp == 'release' && 'e2e (GiveWP latest release)' || format('e2e (GiveWP {0})', inputs.givewp_branch || 'develop') }}
         needs: build
         runs-on: blacksmith-4vcpu-ubuntu-2404
 
@@ -136,7 +137,8 @@ jobs:
                   if [ "$GIVEWP" = release ]; then
                       ref=$(gh release view --repo impress-org/givewp --json tagName --jq .tagName)
                   else
-                      ref=$BRANCH
+                      # An empty input would check out GiveWP's default branch, which is not develop.
+                      ref=${BRANCH:-develop}
                   fi
                   echo "GiveWP ref: $ref"
                   echo "ref=$ref" >> "$GITHUB_OUTPUT"
@@ -213,13 +215,17 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ steps.givewp.outputs.ref }}
               run: |
-                  gh release download "$TAG" --repo impress-org/givewp --pattern give.zip --dir "$RUNNER_TEMP"
+                  for attempt in 1 2 3; do
+                      gh release download "$TAG" --repo impress-org/givewp --pattern give.zip --dir "$RUNNER_TEMP" --clobber && break
+                      [ "$attempt" = 3 ] && exit 1
+                      sleep 10
+                  done
                   unzip -q "$RUNNER_TEMP/give.zip" -d "$RUNNER_TEMP/givewp-release"
 
             - name: Download the add-on
               uses: actions/download-artifact@v8
               with:
-                  name: addon-e2e-build
+                  name: addon-e2e-build-${{ inputs.addon_slug }}
                   path: ${{ runner.temp }}/build
 
             # latest-stable is the plugin's current release; <slug>.zip on the same host is the
@@ -230,9 +236,13 @@ jobs:
                   WORDPRESS_PLUGINS: ${{ inputs.wordpress_plugins }}
               run: |
                   mkdir -p "$RUNNER_TEMP/wordpress-plugins"
+                  # The list is split on purpose but never glob-expanded.
+                  set -f
                   for slug in ${WORDPRESS_PLUGINS//,/ }; do
                       [[ "$slug" =~ ^[a-z0-9-]+$ ]] || { echo "::error::Not a wordpress.org plugin slug: '$slug'"; exit 1; }
-                      curl -fsSL -o "$RUNNER_TEMP/$slug.zip" "https://downloads.wordpress.org/plugin/$slug.latest-stable.zip"
+                      # The wordpress.org give would take the folder GiveWP under test is installed in.
+                      [ "$slug" != give ] || { echo "::error::GiveWP is already installed; leave give out of wordpress_plugins."; exit 1; }
+                      curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/$slug.zip" "https://downloads.wordpress.org/plugin/$slug.latest-stable.zip"
                       unzip -q "$RUNNER_TEMP/$slug.zip" -d "$RUNNER_TEMP/wordpress-plugins"
                       [ -d "$RUNNER_TEMP/wordpress-plugins/$slug" ] || { echo "::error::$slug.latest-stable.zip did not unpack to $slug/"; exit 1; }
                       echo "$RUNNER_TEMP/wordpress-plugins/$slug" >> "$RUNNER_TEMP/wordpress-plugins.txt"
@@ -319,7 +329,7 @@ jobs:
               uses: actions/upload-artifact@v7
               if: failure()
               with:
-                  name: e2e-artifacts-${{ matrix.givewp }}
+                  name: e2e-artifacts-${{ inputs.addon_slug }}-${{ matrix.givewp }}
                   # Not all of artifacts/: that directory also holds the storage state, which carries
                   # the logged-in admin cookie for the wp-env site.
                   path: give/artifacts/test-results/

@@ -2,7 +2,9 @@
 
 `.github/workflows/addon-e2e-tests.yml` runs GiveWP's Playwright suite from an add-on's repository,
 with the add-on built from the branch that called it. It is the browser-test sibling of
-`addon-tests.yml`, and takes the same `addon_slug` and `givewp_branch` inputs.
+`addon-tests.yml`, and takes the same `addon_slug` and `givewp_branch` inputs. `givewp_branch`
+defaults to `develop` here rather than `master`: the run against GiveWP's latest release already
+covers what `master` holds.
 
 Add it to an add-on as `.github/workflows/e2e-tests.yml`:
 
@@ -21,7 +23,7 @@ jobs:
         permissions:
             contents: read
         with:
-            addon_slug: give-fee-recovery
+            addon_slug: give-donation-upsells-woocommerce
             givewp_branch: develop
             # Optional: wordpress.org plugins the add-on needs, space or comma separated.
             wordpress_plugins: woocommerce
@@ -44,7 +46,7 @@ What a run does:
   `Requires Plugins: give` can activate.
 - Sets `E2E_ADDONS` to `addon_slug`, so GiveWP's `tests/e2e/addon-<slug>.spec.ts` runs when there
   is one.
-- On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<run>`.
+- On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<slug>-<run>`.
 
 ## The add-on's own specs
 
@@ -53,5 +55,6 @@ GiveWP's suite as `tests/e2e/<slug>/` and run with it, on the same site. Import 
 `@givewp/e2e-utils/<file>` and the fixtures from `@wordpress/e2e-test-utils-playwright`; GiveWP's
 own `node_modules` and config are used, so the add-on needs no Playwright setup of its own.
 
-`@givewp/e2e-utils` only exists in a GiveWP that has `tests/e2e-utils/`. Against an older one, the
-add-on's specs are skipped with a warning on the run, and GiveWP's specs still run.
+This needs a GiveWP with `tests/e2e-utils/`, which arrives with impress-org/givewp PR #8663 and is
+not on `develop` or in any release yet. Until a run's GiveWP has it, the add-on's specs are skipped
+with a warning on the run, and GiveWP's specs still run.
