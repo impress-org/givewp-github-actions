@@ -23,6 +23,8 @@ jobs:
         with:
             addon_slug: give-fee-recovery
             givewp_branch: develop
+            # Optional: wordpress.org plugins the add-on needs, space or comma separated.
+            wordpress_plugins: woocommerce
 ```
 
 No secrets: the add-on's own `GITHUB_TOKEN` checks it out, and GiveWP is public.
@@ -35,6 +37,11 @@ What a run does:
   `addon_slug` is the directory that zip unpacks to.
 - Runs the suite twice: against GiveWP's latest release (its `give.zip`) and against
   `givewp_branch` built from source. Each run takes its specs from the same GiveWP version.
+- Installs each `wordpress_plugins` slug from its latest stable release on wordpress.org, active
+  before the add-on activates. A mu-plugin turns off WooCommerce's setup-wizard redirect, which
+  would otherwise leave the plugin wp-env activates after WooCommerce inactive.
+- Installs GiveWP in a folder named `give` in both runs, so an add-on that declares
+  `Requires Plugins: give` can activate.
 - Sets `E2E_ADDONS` to `addon_slug`, so GiveWP's `tests/e2e/addon-<slug>.spec.ts` runs when there
   is one.
 - On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<run>`.

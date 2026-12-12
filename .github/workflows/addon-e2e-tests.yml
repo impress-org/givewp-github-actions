@@ -27,6 +27,11 @@ on:
                 required: false
                 type: string
                 default: develop
+            wordpress_plugins:
+                description: "wordpress.org plugin slugs the add-on needs, space or comma separated (e.g. woocommerce)"
+                required: false
+                type: string
+                default: ""
 
 # A new push to a pull request cancels the run still going for the older commit. Every other run
 # gets a group of its own from its run id, so it is never cancelled. github.workflow is the caller's
@@ -141,6 +146,7 @@ jobs:
               with:
                   repository: impress-org/givewp
                   ref: ${{ steps.givewp.outputs.ref }}
+                  # wp-env names the plugin folder after this path, and add-ons with `Requires Plugins: give` only activate next to a folder named give.
                   path: give
                   persist-credentials: false
 
@@ -216,10 +222,33 @@ jobs:
                   name: addon-e2e-build
                   path: ${{ runner.temp }}/build
 
+            # latest-stable is the plugin's current release; <slug>.zip on the same host is the
+            # development (trunk) build, which is not what a site runs.
+            - name: Download the wordpress.org plugins
+              if: inputs.wordpress_plugins != ''
+              env:
+                  WORDPRESS_PLUGINS: ${{ inputs.wordpress_plugins }}
+              run: |
+                  mkdir -p "$RUNNER_TEMP/wordpress-plugins"
+                  for slug in ${WORDPRESS_PLUGINS//,/ }; do
+                      [[ "$slug" =~ ^[a-z0-9-]+$ ]] || { echo "::error::Not a wordpress.org plugin slug: '$slug'"; exit 1; }
+                      curl -fsSL -o "$RUNNER_TEMP/$slug.zip" "https://downloads.wordpress.org/plugin/$slug.latest-stable.zip"
+                      unzip -q "$RUNNER_TEMP/$slug.zip" -d "$RUNNER_TEMP/wordpress-plugins"
+                      [ -d "$RUNNER_TEMP/wordpress-plugins/$slug" ] || { echo "::error::$slug.latest-stable.zip did not unpack to $slug/"; exit 1; }
+                      echo "$RUNNER_TEMP/wordpress-plugins/$slug" >> "$RUNNER_TEMP/wordpress-plugins.txt"
+                  done
+
             # .wp-env.override.json outranks .wp-env.json: its plugins list replaces GiveWP's own,
             # which is how the release run swaps the checkout for the zip, and wp-env activates every
-            # plugin it names, under its directory name. WP_DEBUG_DISPLAY goes off because a PHP
-            # notice printed into a REST response breaks its JSON and with it every spec.
+            # plugin it names, in order, under its directory name. The wordpress.org plugins come
+            # before the add-on so they are active when it activates. WP_DEBUG_DISPLAY goes off
+            # because a PHP notice printed into a REST response breaks its JSON and with it every spec.
+            #
+            # The mu-plugin is there for WooCommerce and harmless without it. WooCommerce's first
+            # activation arms a one-time redirect to its setup wizard on admin_init, and WP-CLI runs
+            # admin_init for `wp plugin activate`. The next WP-CLI command then hits the redirect and
+            # exits 0 having done nothing, so wp-env silently leaves the next plugin inactive, and the
+            # first admin page a spec opens lands on the wizard.
             #
             # The add-on's specs import GiveWP's helpers as @givewp/e2e-utils, which GiveWP resolves
             # only where it has tests/e2e-utils. A release from before that skips them with a warning
@@ -232,8 +261,24 @@ jobs:
               run: |
                   addon="$RUNNER_TEMP/build/plugins/$SLUG"
                   givewp=$([ "$GIVEWP" = release ] && echo "$RUNNER_TEMP/givewp-release/give" || echo .)
-                  jq -n --arg givewp "$givewp" --arg addon "$addon" \
-                      '{plugins: [$givewp, $addon], config: {WP_DEBUG_DISPLAY: false}}' > .wp-env.override.json
+                  mu="$RUNNER_TEMP/mu-plugins"
+                  mkdir -p "$mu"
+                  printf '%s\n' \
+                      '<?php' \
+                      '/*' \
+                      ' * Keeps WooCommerce from arming its setup-wizard redirect on first activation, which' \
+                      ' * makes the WP-CLI command after it exit 0 having done nothing: wp-env would leave the' \
+                      ' * plugin it activates next inactive. See addon-e2e-tests.yml in givewp-github-actions.' \
+                      ' */' \
+                      "add_filter('woocommerce_prevent_automatic_wizard_redirect', '__return_true');" > "$mu/addon-e2e.php"
+
+                  touch "$RUNNER_TEMP/wordpress-plugins.txt"
+                  jq -n --arg givewp "$givewp" --arg addon "$addon" --arg mu "$mu" --rawfile wporg "$RUNNER_TEMP/wordpress-plugins.txt" \
+                      '{
+                          plugins: ([$givewp] + ($wporg | split("\n") | map(select(. != ""))) + [$addon]),
+                          mappings: {"wp-content/mu-plugins": $mu},
+                          config: {WP_DEBUG_DISPLAY: false}
+                      }' > .wp-env.override.json
                   cat .wp-env.override.json
                   echo "E2E_ADDONS=$SLUG" >> "$GITHUB_ENV"
 
