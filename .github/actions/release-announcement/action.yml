@@ -46,7 +46,7 @@ runs:
                 # Slack reads <, > and & as control characters in message text, even inside a code block.
                 escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
-                text="*$(printf '%s %s' "$NAME" "$version" | escape) has just been released! 🎉*"
+                text=":givewp: *$(printf '%s %s' "$NAME" "$version" | escape) has just been released! 🎉*"
                 if [ -n "$changelog" ]; then
                     text+=$'\n```\n'"$(printf '%s' "$changelog" | escape)"$'\n```'
                 fi
