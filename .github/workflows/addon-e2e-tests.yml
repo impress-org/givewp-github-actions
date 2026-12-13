@@ -1,26 +1,26 @@
 name: Addon E2E Tests
 
-# GiveWP's Playwright suite, run from an add-on's repository with the add-on's branch active: it
+# Give's Playwright suite, run from an add-on's repository with the add-on's branch active: it
 # catches an add-on change breaking against core. The opposite direction, a core change breaking an
 # add-on, is core's own E2E workflow.
 #
 # The add-on is built the way givewp-release.yml builds the zip customers install, from the commit
-# that called this workflow. The suite then runs twice, against GiveWP's latest release (its give.zip
-# asset) and against `givewp_branch` built from source. The specs always come from a GiveWP checkout
+# that called this workflow. The suite then runs twice, against Give's latest release (its give.zip
+# asset) and against `givewp_branch` built from source. The specs always come from a Give checkout
 # of the same version, so a spec never tests a feature the plugin under it does not have.
 #
-# Nothing here needs a secret: the caller's GITHUB_TOKEN checks out the add-on, and GiveWP is public.
+# Nothing here needs a secret: the caller's GITHUB_TOKEN checks out the add-on, and Give's repository is public.
 #
-# GiveWP's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
+# Give's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
 # add-on. Specs the add-on keeps in its own `tests/e2e/` run in the same suite, against the same site,
-# importing GiveWP's helpers as `@givewp/e2e-utils/<file>`.
+# importing Give's helpers as `@givewp/e2e-utils/<file>`.
 #
 # The site is served over HTTPS by default, because some gateways refuse plain HTTP: Square shows no
 # card fields unless `is_ssl()`, and Authorize.net's Accept.js stops unless the page is https. Caddy
 # terminates TLS at https://localhost:8443 with its own local CA and forwards to wp-env, an mu-plugin
 # gives WordPress that URL and trusts the proxy's X-Forwarded-Proto, and Node trusts Caddy's root
 # certificate through NODE_EXTRA_CA_CERTS, so REST calls keep certificate checks on. The browser
-# already ignores certificate errors in GiveWP's Playwright config. WP-CLI fixtures do not go through
+# already ignores certificate errors in Give's Playwright config. WP-CLI fixtures do not go through
 # the proxy. Set `https: false` to run over plain HTTP on wp-env's own port instead.
 
 on:
@@ -31,7 +31,7 @@ on:
                 required: true
                 type: string
             givewp_branch:
-                description: "GiveWP Branch"
+                description: "Give Branch"
                 required: false
                 type: string
                 default: develop
@@ -55,7 +55,7 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-    # Built once, on its own: the add-on builds on Node 18 like its release, while GiveWP needs the
+    # Built once, on its own: the add-on builds on Node 18 like its release, while Give needs the
     # Node its .nvmrc names.
     build:
         name: Build the add-on
@@ -146,7 +146,7 @@ jobs:
 
         steps:
             # The release run checks out the tag of the release it installs, so its specs match it.
-            - name: Resolve the GiveWP ref
+            - name: Resolve the Give ref
               id: givewp
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -156,13 +156,13 @@ jobs:
                   if [ "$GIVEWP" = release ]; then
                       ref=$(gh release view --repo impress-org/givewp --json tagName --jq .tagName)
                   else
-                      # An empty input would check out GiveWP's default branch, which is not develop.
+                      # An empty input would check out Give's default branch, which is not develop.
                       ref=${BRANCH:-develop}
                   fi
-                  echo "GiveWP ref: $ref"
+                  echo "Give ref: $ref"
                   echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
-            - name: Check out GiveWP ${{ steps.givewp.outputs.ref }}
+            - name: Check out Give ${{ steps.givewp.outputs.ref }}
               uses: actions/checkout@v7
               with:
                   repository: impress-org/givewp
@@ -192,7 +192,7 @@ jobs:
                       touch "$RUNNER_TEMP/docker-pull.done"
                   ) > "$RUNNER_TEMP/docker-pull.log" 2>&1 < /dev/null &
 
-            # The branch run builds GiveWP as core's E2E job does. The plugin will not boot without
+            # The branch run builds Give as core's E2E job does. The plugin will not boot without
             # the Strauss-prefixed vendor directory Composer's post-install-cmd produces.
             - name: Set Up PHP
               if: matrix.givewp == 'branch'
@@ -203,7 +203,7 @@ jobs:
               env:
                   use_builds_cache: true
 
-            - name: Install composer dependencies for GiveWP Core
+            - name: Install composer dependencies for Give Core
               if: matrix.givewp == 'branch'
               uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
               with:
@@ -217,18 +217,18 @@ jobs:
                   cache: npm
                   cache-dependency-path: give/package-lock.json
 
-            # Both runs need GiveWP's node_modules: Playwright and wp-env come from there.
-            - name: Install GiveWP's Node dependencies
+            # Both runs need Give's node_modules: Playwright and wp-env come from there.
+            - name: Install Give's Node dependencies
               working-directory: give
               run: npm ci --prefer-offline --no-audit --no-fund
 
-            - name: Build GiveWP assets
+            - name: Build Give assets
               if: matrix.givewp == 'branch'
               working-directory: give
               run: npm run build
 
             # The release run installs the zip customers install, not the checkout beside it.
-            - name: Download the GiveWP release
+            - name: Download the Give release
               if: matrix.givewp == 'release'
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -259,15 +259,15 @@ jobs:
                   set -f
                   for slug in ${WORDPRESS_PLUGINS//,/ }; do
                       [[ "$slug" =~ ^[a-z0-9-]+$ ]] || { echo "::error::Not a wordpress.org plugin slug: '$slug'"; exit 1; }
-                      # The wordpress.org give would take the folder GiveWP under test is installed in.
-                      [ "$slug" != give ] || { echo "::error::GiveWP is already installed; leave give out of wordpress_plugins."; exit 1; }
+                      # The wordpress.org give would take the folder Give under test is installed in.
+                      [ "$slug" != give ] || { echo "::error::Give is already installed; leave give out of wordpress_plugins."; exit 1; }
                       curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/$slug.zip" "https://downloads.wordpress.org/plugin/$slug.latest-stable.zip"
                       unzip -q "$RUNNER_TEMP/$slug.zip" -d "$RUNNER_TEMP/wordpress-plugins"
                       [ -d "$RUNNER_TEMP/wordpress-plugins/$slug" ] || { echo "::error::$slug.latest-stable.zip did not unpack to $slug/"; exit 1; }
                       echo "$RUNNER_TEMP/wordpress-plugins/$slug" >> "$RUNNER_TEMP/wordpress-plugins.txt"
                   done
 
-            # .wp-env.override.json outranks .wp-env.json: its plugins list replaces GiveWP's own,
+            # .wp-env.override.json outranks .wp-env.json: its plugins list replaces Give's own,
             # which is how the release run swaps the checkout for the zip, and wp-env activates every
             # plugin it names, in order, under its directory name. The wordpress.org plugins come
             # before the add-on so they are active when it activates. WP_DEBUG_DISPLAY goes off
@@ -284,10 +284,10 @@ jobs:
             # WP_SITEURL constants through the option filters this swaps out. WP_CONTENT_URL is the one
             # URL core derives before mu-plugins load, so it goes in the config instead.
             #
-            # The add-on's specs import GiveWP's helpers as @givewp/e2e-utils, which GiveWP resolves
+            # The add-on's specs import Give's helpers as @givewp/e2e-utils, which Give resolves
             # only where it has tests/e2e-utils. A release from before that skips them with a warning
             # rather than failing on an import the add-on could not have written any other way.
-            - name: Install the add-on next to GiveWP
+            - name: Install the add-on next to Give
               working-directory: give
               env:
                   SLUG: ${{ inputs.addon_slug }}
@@ -340,7 +340,7 @@ jobs:
                           cp -R "$RUNNER_TEMP/build/e2e" "tests/e2e/$SLUG"
                           echo "Add-on specs: $(cd "tests/e2e/$SLUG" && find . -name '*.spec.ts' | tr '\n' ' ')"
                       else
-                          echo "::warning::This GiveWP has no tests/e2e-utils, so the add-on's own specs do not run against it."
+                          echo "::warning::This Give version has no tests/e2e-utils, so the add-on's own specs do not run against it."
                       fi
                   fi
 

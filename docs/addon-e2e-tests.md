@@ -1,9 +1,9 @@
 # Add-on E2E tests
 
-`.github/workflows/addon-e2e-tests.yml` runs GiveWP's Playwright suite from an add-on's repository,
+`.github/workflows/addon-e2e-tests.yml` runs Give's Playwright suite from an add-on's repository,
 with the add-on built from the branch that called it. It is the browser-test sibling of
 `addon-tests.yml`, and takes the same `addon_slug` and `givewp_branch` inputs. `givewp_branch`
-defaults to `develop` here rather than `master`: the run against GiveWP's latest release already
+defaults to `develop` here rather than `master`: the run against Give's latest release already
 covers what `master` holds.
 
 Add it to an add-on as `.github/workflows/e2e-tests.yml`:
@@ -29,7 +29,7 @@ jobs:
             wordpress_plugins: woocommerce
 ```
 
-No secrets: the add-on's own `GITHUB_TOKEN` checks it out, and GiveWP is public.
+No secrets: the add-on's own `GITHUB_TOKEN` checks it out, and Give's repository is public.
 
 What a run does:
 
@@ -37,14 +37,14 @@ What a run does:
   dependencies, `npm ci` and `npm run build` on Node 18, then everything `.distignore` keeps out
   left out. Composer and npm only run when the add-on has a `composer.json` or `package-lock.json`.
   `addon_slug` is the directory that zip unpacks to.
-- Runs the suite twice: against GiveWP's latest release (its `give.zip`) and against
-  `givewp_branch` built from source. Each run takes its specs from the same GiveWP version.
+- Runs the suite twice: against Give's latest release (its `give.zip`) and against
+  `givewp_branch` built from source. Each run takes its specs from the same Give version.
 - Installs each `wordpress_plugins` slug from its latest stable release on wordpress.org, active
   before the add-on activates. A mu-plugin turns off WooCommerce's setup-wizard redirect, which
   would otherwise leave the plugin wp-env activates after WooCommerce inactive.
-- Installs GiveWP in a folder named `give` in both runs, so an add-on that declares
+- Installs Give in a folder named `give` in both runs, so an add-on that declares
   `Requires Plugins: give` can activate.
-- Sets `E2E_ADDONS` to `addon_slug`, so GiveWP's `tests/e2e/addon-<slug>.spec.ts` runs when there
+- Sets `E2E_ADDONS` to `addon_slug`, so Give's `tests/e2e/addon-<slug>.spec.ts` runs when there
   is one.
 - Serves the site over HTTPS at `https://localhost:8443` (see below).
 - On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<slug>-<run>`.
@@ -70,10 +70,10 @@ own port over plain HTTP:
 ## The add-on's own specs
 
 Specs in the add-on's `tests/e2e/` (`*.spec.ts`, plus any files they import) are copied into
-GiveWP's suite as `tests/e2e/<slug>/` and run with it, on the same site. Import GiveWP's helpers as
-`@givewp/e2e-utils/<file>` and the fixtures from `@wordpress/e2e-test-utils-playwright`; GiveWP's
+Give's suite as `tests/e2e/<slug>/` and run with it, on the same site. Import Give's helpers as
+`@givewp/e2e-utils/<file>` and the fixtures from `@wordpress/e2e-test-utils-playwright`; Give's
 own `node_modules` and config are used, so the add-on needs no Playwright setup of its own.
 
-This needs a GiveWP with `tests/e2e-utils/`, which arrives with impress-org/givewp PR #8663 and is
-not on `develop` or in any release yet. Until a run's GiveWP has it, the add-on's specs are skipped
-with a warning on the run, and GiveWP's specs still run.
+This needs a Give version with `tests/e2e-utils/`, which arrives with impress-org/givewp PR #8663 and is
+not on `develop` or in any release yet. Until a run's Give version has it, the add-on's specs are skipped
+with a warning on the run, and Give's specs still run.
