@@ -317,6 +317,18 @@ jobs:
               working-directory: give
               run: npx wp-env start
 
+            # wp-env activates its plugins in one chain that can stop early and still exit 0, leaving
+            # the last plugins inactive and every spec failing for a reason it does not name. Activating
+            # them again is a no-op for an active plugin and fails the job naming any that will not.
+            - name: Check the add-on and its plugins are active
+              working-directory: give
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+                  WORDPRESS_PLUGINS: ${{ inputs.wordpress_plugins }}
+              run: |
+                  read -ra plugins <<< "${WORDPRESS_PLUGINS//,/ }"
+                  npx wp-env run cli wp plugin activate "$SLUG" "${plugins[@]}"
+
             - name: Install Playwright browsers
               working-directory: give
               run: npx playwright install chromium --with-deps
