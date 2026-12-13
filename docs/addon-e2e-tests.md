@@ -46,7 +46,26 @@ What a run does:
   `Requires Plugins: give` can activate.
 - Sets `E2E_ADDONS` to `addon_slug`, so GiveWP's `tests/e2e/addon-<slug>.spec.ts` runs when there
   is one.
+- Serves the site over HTTPS at `https://localhost:8443` (see below).
 - On failure, uploads Playwright's screenshots, videos and traces as `e2e-artifacts-<slug>-<run>`.
+
+## HTTPS by default
+
+Some gateways will not load on a plain HTTP page: Square's v2 card fields stay hidden unless
+WordPress's `is_ssl()` is true, and Authorize.net's Accept.js refuses to run. So by default a Caddy
+container sits in front of wp-env, terminates TLS with its own local certificate authority, and
+tells WordPress the request arrived over HTTPS. Caddy's root certificate is handed to Node through
+`NODE_EXTRA_CA_CERTS`, so the suite's REST calls keep checking certificates instead of turning the
+check off.
+
+An add-on that has no use for it can opt out with the `https` input, and the run then uses wp-env's
+own port over plain HTTP:
+
+```yaml
+        with:
+            addon_slug: give-funds
+            https: false
+```
 
 ## The add-on's own specs
 

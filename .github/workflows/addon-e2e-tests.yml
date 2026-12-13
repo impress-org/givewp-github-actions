@@ -130,6 +130,9 @@ jobs:
 
         env:
             HTTPS_URL: https://localhost:8443
+            # Pinned by digest like the third-party actions, so a new Caddy image cannot change the
+            # proxy under a run. Bump the tag and digest together.
+            CADDY_IMAGE: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
 
         # The job reads the checkouts and runs the browser tests, nothing else.
         permissions:
@@ -178,7 +181,7 @@ jobs:
             - name: Start pulling the wp-env Docker images
               continue-on-error: true
               env:
-                  IMAGES: wordpress wordpress:cli mariadb:lts ${{ inputs.https && 'caddy:2' || '' }}
+                  IMAGES: wordpress wordpress:cli mariadb:lts ${{ inputs.https && env.CADDY_IMAGE || '' }}
               run: |
                   (
                       set +e
@@ -378,7 +381,7 @@ jobs:
               working-directory: give
               run: |
                   port=$(jq -r '.port // 8888' .wp-env.json)
-                  docker run -d --name addon-e2e-caddy --network host caddy:2 \
+                  docker run -d --name addon-e2e-caddy --network host "$CADDY_IMAGE" \
                       caddy reverse-proxy --from "$HTTPS_URL" --to "localhost:$port" --internal-certs --disable-redirects
                   ca="$RUNNER_TEMP/caddy-root.crt"
                   for _ in $(seq 60); do
