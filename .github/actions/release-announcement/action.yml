@@ -1,0 +1,56 @@
+name: Announce a release on Slack
+description: Posts the readme.txt changelog entry for a version to a Slack incoming webhook, with a link to the GitHub release
+
+inputs:
+    webhook:
+        description: 'Slack incoming webhook URL'
+        required: true
+    name:
+        description: 'Name shown in the announcement, usually the repository name'
+        required: true
+    version:
+        description: 'Version released. A leading "v" is dropped before the readme.txt lookup'
+        required: true
+    release_url:
+        description: 'URL of the GitHub release'
+        required: true
+    readme_path:
+        description: 'Path to the readme.txt file'
+        default: 'readme.txt'
+
+runs:
+    using: "composite"
+    steps:
+        -   name: Post the release announcement
+            shell: bash
+            env:
+                WEBHOOK: ${{ inputs.webhook }}
+                NAME: ${{ inputs.name }}
+                VERSION: ${{ inputs.version }}
+                URL: ${{ inputs.release_url }}
+                README: ${{ inputs.readme_path }}
+            # The readme.txt entry is what people read, so it goes in a code block that Slack shows as
+            # written. GitHub's generated pull request list stays on the release page behind the link:
+            # Slack does not render its markdown, and the list buried the changelog.
+            run: |
+                version="${VERSION#v}"
+
+                # readme.txt entries read "= [<version>] <date> =", a blank line, then bullets until the
+                # next header. Blank lines inside the entry are dropped.
+                changelog=$(awk -v header="= [$version]" '
+                    index($0, header) == 1 { found = 1; next }
+                    found && /^= / { exit }
+                    found && NF > 0 { print }
+                ' "$README")
+
+                # Slack reads <, > and & as control characters in message text, even inside a code block.
+                escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+                text="*$(printf '%s %s' "$NAME" "$version" | escape) has just been released! 🎉*"
+                if [ -n "$changelog" ]; then
+                    text+=$'\n```\n'"$(printf '%s' "$changelog" | escape)"$'\n```'
+                fi
+                text+=$'\n'"<${URL}|View the release and its pull requests>"
+
+                jq -n --arg text "$text" '{text: $text}' \
+                    | curl --fail --silent --show-error -X POST -H 'Content-Type: application/json' --data @- "$WEBHOOK"

@@ -157,7 +157,9 @@ jobs:
                     TRANSLATIONS_DEPLOY_POT_LOCATION: ${{ secrets.TRANSLATIONS_DEPLOY_POT_LOCATION }}
 
             -   name: Slack Notification
-                uses: someimportantcompany/github-actions-slack-message@v1
+                uses: $/.github/actions/release-announcement
                 with:
-                    webhook-url: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
-                    text: "*${{ github.event.repository.name }} ${{ github.event.release.name }} has just been released! 🎉* \n\n Here's what's new: \n\n ${{ github.event.release.body }} \n\n <${{ github.event.release.html_url }}|Link to Release>"
+                    webhook: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
+                    name: ${{ github.event.repository.name }}
+                    version: ${{ github.event.release.tag_name }}
+                    release_url: ${{ github.event.release.html_url }}

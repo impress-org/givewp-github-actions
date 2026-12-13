@@ -346,36 +346,12 @@ jobs:
                     files: |
                         ${{ inputs.zip_name }}.zip
 
-            # The same announcement as givewp-release.yml. The release name and notes come from the release
-            # just published, read back with `gh release view`, since no release event carries them here.
             # Not repeated on a retry of a published version: the release was announced when it went out.
-            -   name: Build the release announcement
-                id: announcement
-                if: steps.merge.outputs.already-published == 'no'
-                env:
-                    GH_TOKEN: ${{ github.token }}
-                    GH_REPO: ${{ github.repository }}
-                    REPO: ${{ github.event.repository.name }}
-                    VERSION: ${{ steps.merge.outputs.version }}
-                    URL: ${{ steps.publish.outputs.release-url }}
-                run: |
-                    name=$(gh release view "$VERSION" --json name --jq .name)
-                    body=$(gh release view "$VERSION" --json body --jq .body)
-
-                    # A random delimiter stops a release body that happens to contain the terminator from
-                    # closing the heredoc early and writing step outputs of its own.
-                    delimiter=$(openssl rand -hex 16)
-
-                    {
-                        echo "text<<${delimiter}"
-                        printf "*%s %s has just been released! 🎉* \n\n Here's what's new: \n\n %s \n\n <%s|Link to Release>\n" \
-                            "$REPO" "$name" "$body" "$URL"
-                        echo "${delimiter}"
-                    } >> "$GITHUB_OUTPUT"
-
             -   name: Slack Notification
                 if: steps.merge.outputs.already-published == 'no'
-                uses: someimportantcompany/github-actions-slack-message@v1
+                uses: $/.github/actions/release-announcement
                 with:
-                    webhook-url: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
-                    text: ${{ steps.announcement.outputs.text }}
+                    webhook: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
+                    name: ${{ github.event.repository.name }}
+                    version: ${{ steps.merge.outputs.version }}
+                    release_url: ${{ steps.publish.outputs.release-url }}
