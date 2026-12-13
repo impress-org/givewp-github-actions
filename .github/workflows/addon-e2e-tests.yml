@@ -14,6 +14,14 @@ name: Addon E2E Tests
 # GiveWP's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
 # add-on. Specs the add-on keeps in its own `tests/e2e/` run in the same suite, against the same site,
 # importing GiveWP's helpers as `@givewp/e2e-utils/<file>`.
+#
+# The site is served over HTTPS by default, because some gateways refuse plain HTTP: Square shows no
+# card fields unless `is_ssl()`, and Authorize.net's Accept.js stops unless the page is https. Caddy
+# terminates TLS at https://localhost:8443 with its own local CA and forwards to wp-env, an mu-plugin
+# gives WordPress that URL and trusts the proxy's X-Forwarded-Proto, and Node trusts Caddy's root
+# certificate through NODE_EXTRA_CA_CERTS, so REST calls keep certificate checks on. The browser
+# already ignores certificate errors in GiveWP's Playwright config. WP-CLI fixtures do not go through
+# the proxy. Set `https: false` to run over plain HTTP on wp-env's own port instead.
 
 on:
     workflow_call:
@@ -32,6 +40,11 @@ on:
                 required: false
                 type: string
                 default: ""
+            https:
+                description: "Serve the site over HTTPS through a local TLS proxy, for gateways that refuse plain HTTP"
+                required: false
+                type: boolean
+                default: true
 
 # A new push to a pull request cancels the run still going for the older commit. Every other run
 # gets a group of its own from its run id, so it is never cancelled. github.workflow is the caller's
@@ -115,6 +128,9 @@ jobs:
         needs: build
         runs-on: blacksmith-4vcpu-ubuntu-2404
 
+        env:
+            HTTPS_URL: https://localhost:8443
+
         # The job reads the checkouts and runs the browser tests, nothing else.
         permissions:
             contents: read
@@ -162,7 +178,7 @@ jobs:
             - name: Start pulling the wp-env Docker images
               continue-on-error: true
               env:
-                  IMAGES: wordpress wordpress:cli mariadb:lts
+                  IMAGES: wordpress wordpress:cli mariadb:lts ${{ inputs.https && 'caddy:2' || '' }}
               run: |
                   (
                       set +e
@@ -260,6 +276,11 @@ jobs:
             # exits 0 having done nothing, so wp-env silently leaves the next plugin inactive, and the
             # first admin page a spec opens lands on the wizard.
             #
+            # With HTTPS on, a second mu-plugin hands WordPress its public URL. wp-env forces its own port
+            # onto WP_SITEURL, so no config value can carry :8443; core applies the WP_HOME and
+            # WP_SITEURL constants through the option filters this swaps out. WP_CONTENT_URL is the one
+            # URL core derives before mu-plugins load, so it goes in the config instead.
+            #
             # The add-on's specs import GiveWP's helpers as @givewp/e2e-utils, which GiveWP resolves
             # only where it has tests/e2e-utils. A release from before that skips them with a warning
             # rather than failing on an import the add-on could not have written any other way.
@@ -268,6 +289,7 @@ jobs:
               env:
                   SLUG: ${{ inputs.addon_slug }}
                   GIVEWP: ${{ matrix.givewp }}
+                  HTTPS: ${{ inputs.https }}
               run: |
                   addon="$RUNNER_TEMP/build/plugins/$SLUG"
                   givewp=$([ "$GIVEWP" = release ] && echo "$RUNNER_TEMP/givewp-release/give" || echo .)
@@ -282,12 +304,30 @@ jobs:
                       ' */' \
                       "add_filter('woocommerce_prevent_automatic_wizard_redirect', '__return_true');" > "$mu/addon-e2e.php"
 
+                  if [ "$HTTPS" = true ]; then
+                      printf '%s\n' \
+                          '<?php' \
+                          '/*' \
+                          ' * Caddy terminates TLS in front of wp-env and forwards plain HTTP, so WordPress learns' \
+                          ' * the scheme from the proxy and its public URL from here: wp-env forces its own port' \
+                          ' * onto WP_SITEURL. See addon-e2e-tests.yml in givewp-github-actions.' \
+                          ' */' \
+                          "if ((\$_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {" \
+                          "    \$_SERVER['HTTPS'] = 'on';" \
+                          '}' \
+                          "remove_filter('option_home', '_config_wp_home');" \
+                          "remove_filter('option_siteurl', '_config_wp_siteurl');" \
+                          "add_filter('option_home', function () { return '$HTTPS_URL'; });" \
+                          "add_filter('option_siteurl', function () { return '$HTTPS_URL'; });" > "$mu/addon-e2e-https.php"
+                      content_url="$HTTPS_URL/wp-content"
+                  fi
+
                   touch "$RUNNER_TEMP/wordpress-plugins.txt"
-                  jq -n --arg givewp "$givewp" --arg addon "$addon" --arg mu "$mu" --rawfile wporg "$RUNNER_TEMP/wordpress-plugins.txt" \
+                  jq -n --arg givewp "$givewp" --arg addon "$addon" --arg mu "$mu" --arg content_url "${content_url:-}" --rawfile wporg "$RUNNER_TEMP/wordpress-plugins.txt" \
                       '{
                           plugins: ([$givewp] + ($wporg | split("\n") | map(select(. != ""))) + [$addon]),
                           mappings: {"wp-content/mu-plugins": $mu},
-                          config: {WP_DEBUG_DISPLAY: false}
+                          config: ({WP_DEBUG_DISPLAY: false} + (if $content_url != "" then {WP_CONTENT_URL: $content_url} else {} end))
                       }' > .wp-env.override.json
                   cat .wp-env.override.json
                   echo "E2E_ADDONS=$SLUG" >> "$GITHUB_ENV"
@@ -328,6 +368,28 @@ jobs:
               run: |
                   read -ra plugins <<< "${WORDPRESS_PLUGINS//,/ }"
                   npx wp-env run cli wp plugin activate "$SLUG" "${plugins[@]}"
+
+            # Caddy's local CA signs the certificate; its root goes to Node as an extra trusted CA, so
+            # the REST client keeps verifying certificates. The check follows wp-admin's redirect to
+            # the login page over https only: a WordPress that missed the proxy's scheme would loop
+            # back to https or send the browser to wp-env's plain HTTP port, and both fail here.
+            - name: Serve the site over HTTPS
+              if: inputs.https
+              working-directory: give
+              run: |
+                  port=$(jq -r '.port // 8888' .wp-env.json)
+                  docker run -d --name addon-e2e-caddy --network host caddy:2 \
+                      caddy reverse-proxy --from "$HTTPS_URL" --to "localhost:$port" --internal-certs --disable-redirects
+                  ca="$RUNNER_TEMP/caddy-root.crt"
+                  for _ in $(seq 60); do
+                      docker exec addon-e2e-caddy cat /data/caddy/pki/authorities/local/root.crt > "$ca" 2>/dev/null &&
+                          curl -fsSL --proto-redir =https --cacert "$ca" -o /dev/null "$HTTPS_URL/wp-admin/" && break
+                      sleep 1
+                  done
+                  curl -fsSL --proto-redir =https --cacert "$ca" -o /dev/null -w 'WordPress answers at %{url_effective}\n' "$HTTPS_URL/wp-admin/" ||
+                      { docker logs addon-e2e-caddy; exit 1; }
+                  echo "WP_BASE_URL=$HTTPS_URL" >> "$GITHUB_ENV"
+                  echo "NODE_EXTRA_CA_CERTS=$ca" >> "$GITHUB_ENV"
 
             - name: Install Playwright browsers
               working-directory: give
