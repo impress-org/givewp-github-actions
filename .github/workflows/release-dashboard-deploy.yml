@@ -107,6 +107,11 @@ on:
                 description: 'Version being released, e.g. 2.20.4. Becomes the tag and the title of the GitHub release'
                 type: string
                 required: true
+            plugin_name:
+                description: 'Name the Slack release announcement shows, e.g. Give Form Field Manager. The repository name when empty'
+                type: string
+                required: false
+                default: ''
             install_composer_packages:
                 description: 'Whether composer needs to be run as part of the build'
                 type: boolean
@@ -352,6 +357,6 @@ jobs:
                 uses: $/.github/actions/release-announcement
                 with:
                     webhook: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
-                    name: ${{ github.event.repository.name }}
+                    name: ${{ inputs.plugin_name || github.event.repository.name }}
                     version: ${{ steps.merge.outputs.version }}
                     release_url: ${{ steps.publish.outputs.release-url }}
