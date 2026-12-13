@@ -124,7 +124,7 @@ jobs:
                   retention-days: 7
 
     e2e:
-        name: ${{ matrix.givewp == 'release' && 'e2e (GiveWP latest release)' || format('e2e (GiveWP {0})', inputs.givewp_branch || 'develop') }}
+        name: ${{ matrix.givewp == 'release' && 'e2e (Give latest release)' || format('e2e (Give {0})', inputs.givewp_branch || 'develop') }}
         needs: build
         runs-on: blacksmith-4vcpu-ubuntu-2404
 
