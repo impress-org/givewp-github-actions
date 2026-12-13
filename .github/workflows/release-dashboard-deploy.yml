@@ -168,10 +168,18 @@ on:
                 required: true
             HERALD_API_KEY:
                 required: false
+            LINEAR_ACCESS_KEY:
+                description: 'Access key of the Linear release pipeline the release is recorded in. Without it the release is not recorded'
+                required: false
 
 jobs:
     deploy:
         name: Merge, Build & Release Plugin
+        # Read by the linear-release job below. published is `no` on a retry of a published version.
+        outputs:
+            version: ${{ steps.merge.outputs.version }}
+            release-url: ${{ steps.publish.outputs.release-url }}
+            published: ${{ steps.merge.outputs.already-published == 'no' }}
         runs-on: blacksmith-4vcpu-ubuntu-2404
         permissions:
             contents: write # release-merge writes its temporary branches and the merges, release-publish creates the release
@@ -360,3 +368,28 @@ jobs:
                     name: ${{ inputs.plugin_name || github.event.repository.name }}
                     version: ${{ steps.merge.outputs.version }}
                     release_url: ${{ steps.publish.outputs.release-url }}
+
+    # Records the release in Linear: a release in the shared Give continuous pipeline, holding the
+    # Linear issues referenced since the add-on's previous release tag, under the version
+    # <repository>@<version>. Skipped when the caller has no LINEAR_ACCESS_KEY secret. Its own job, so a
+    # Linear outage never fails the deploy. Pinned to the last commit of stellarwp/plugin-toolbox#44.
+    linear-release:
+        name: Record the release in Linear
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+        needs: deploy
+        # Not repeated on a retry of a published version: the release was recorded when it went out.
+        if: needs.deploy.outputs.published == 'true'
+        permissions:
+            contents: read
+        env:
+            # The secrets context is not available in a step's `if`.
+            LINEAR_CONFIGURED: ${{ secrets.LINEAR_ACCESS_KEY != '' }}
+        steps:
+            -   uses: stellarwp/plugin-toolbox/.github/actions/linear-release@7f0f4023acf0a36b9aeabf9aabe89786b9675117
+                if: env.LINEAR_CONFIGURED == 'true'
+                with:
+                    access-key: ${{ secrets.LINEAR_ACCESS_KEY }}
+                    version: ${{ needs.deploy.outputs.version }}
+                    name: ${{ inputs.plugin_name || github.event.repository.name }} ${{ needs.deploy.outputs.version }}
+                    linear-version: ${{ github.event.repository.name }}@${{ needs.deploy.outputs.version }}
+                    release-url: ${{ needs.deploy.outputs.release-url }}
