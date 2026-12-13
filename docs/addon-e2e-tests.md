@@ -69,8 +69,10 @@ own port over plain HTTP:
 
 ## The add-on's own specs
 
-Specs in the add-on's `tests/e2e/` (`*.spec.ts`, plus any files they import) are copied into
-Give's suite as `tests/e2e/<slug>/` and run with it, on the same site. Import Give's helpers as
+The add-on's `tests/e2e/` directory is copied into Give's suite as `tests/e2e/<slug>/`, and its
+`*.spec.ts` files run with Give's, on the same site. Only that directory is copied, so keep a spec's
+own helpers and fixtures inside it; a relative import that reaches outside `tests/e2e/` will not
+resolve. Import Give's helpers as
 `@givewp/e2e-utils/<file>` and the fixtures from `@wordpress/e2e-test-utils-playwright`; Give's
 own `node_modules` and config are used, so the add-on needs no Playwright setup of its own.
 
