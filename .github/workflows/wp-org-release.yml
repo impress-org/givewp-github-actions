@@ -29,6 +29,9 @@ on:
                 required: true
             SLACK_ANNOUNCEMENT_WEBHOOK:
                 required: true
+            LINEAR_ACCESS_KEY:
+                description: 'Access key of the Linear release pipeline the release is recorded in. Without it the release is not recorded'
+                required: false
 
 jobs:
     release:
@@ -91,3 +94,26 @@ jobs:
                 with:
                     webhook-url: ${{ secrets.SLACK_ANNOUNCEMENT_WEBHOOK }}
                     text: "*${{ github.event.repository.name }} ${{ github.event.release.name }} has just been released! 🎉* \n\n Here's what's new: \n\n ${{ github.event.release.body }} \n\n <${{ github.event.release.html_url }}|Link to Release>"
+
+    # Records the release in Linear: a release in the shared Give continuous pipeline, holding the
+    # Linear issues referenced since the add-on's previous release tag, under the version
+    # <repository>@<version>. Skipped when the caller has no LINEAR_ACCESS_KEY secret. Its own job, so a
+    # Linear outage never fails the deploy. Pinned to the last commit of stellarwp/plugin-toolbox#44.
+    linear-release:
+        name: Record the release in Linear
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+        needs: release
+        permissions:
+            contents: read
+        env:
+            # The secrets context is not available in a step's `if`.
+            LINEAR_CONFIGURED: ${{ secrets.LINEAR_ACCESS_KEY != '' }}
+        steps:
+            -   uses: stellarwp/plugin-toolbox/.github/actions/linear-release@094c5e05290cc59f0d23a791885babdc56ad22d4
+                if: env.LINEAR_CONFIGURED == 'true'
+                with:
+                    access-key: ${{ secrets.LINEAR_ACCESS_KEY }}
+                    version: ${{ github.event.release.tag_name }}
+                    name: ${{ github.event.repository.name }} ${{ github.event.release.tag_name }}
+                    linear-version: ${{ github.event.repository.name }}@${{ github.event.release.tag_name }}
+                    release-url: ${{ github.event.release.html_url }}
