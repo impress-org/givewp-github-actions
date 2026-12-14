@@ -175,11 +175,12 @@ on:
 jobs:
     deploy:
         name: Merge, Build & Release Plugin
-        # Read by the linear-release job below. published is `no` on a retry of a published version.
+        # Read by the linear-release job below. published is `true` only when this run created the GitHub
+        # release: not on a retry of a published version, nor when a step before publishing failed.
         outputs:
             version: ${{ steps.merge.outputs.version }}
             release-url: ${{ steps.publish.outputs.release-url }}
-            published: ${{ steps.merge.outputs.already-published == 'no' }}
+            published: ${{ steps.publish.outputs.published == 'true' }}
         runs-on: blacksmith-4vcpu-ubuntu-2404
         permissions:
             contents: write # release-merge writes its temporary branches and the merges, release-publish creates the release
@@ -380,7 +381,8 @@ jobs:
         needs: deploy
         continue-on-error: true
         # Not repeated on a retry of a published version: the release was recorded when it went out.
-        if: needs.deploy.outputs.published == 'true'
+        # !cancelled() lets it run when a step after publishing, such as Slack, failed the deploy job.
+        if: ${{ !cancelled() && needs.deploy.outputs.published == 'true' }}
         permissions:
             contents: read
         env:
