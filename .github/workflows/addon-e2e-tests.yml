@@ -426,9 +426,9 @@ jobs:
 
     # Everything the sandbox job is given is checked here, in a job that can read no secret, so a
     # bad input fails before anyone is asked to approve the environment. The Give ref has to be
-    # develop or a release tag: any other branch or a pull request ref would run code nobody
-    # reviewed with the keys. It is resolved to a commit here, and the sandbox job checks out that
-    # commit, not the name.
+    # develop, a release branch or a release tag, which only people with push access to Give can
+    # write: a pull request ref or any other branch would run code nobody reviewed with the keys. It
+    # is resolved to a commit here, and the sandbox job checks out that commit, not the name.
     sandbox-plan:
         name: Plan the gateway sandbox run
         if: inputs.gateway_secrets != ''
@@ -456,10 +456,12 @@ jobs:
 
                   if [ "$BRANCH" = develop ]; then
                       ref=refs/heads/develop
+                  elif [[ "$BRANCH" =~ ^release/[A-Za-z0-9._-]+$ ]]; then
+                      ref="refs/heads/$BRANCH"
                   elif [[ "$BRANCH" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
                       ref="refs/tags/$BRANCH"
                   else
-                      echo "::error::The sandbox job runs against Give's develop branch or a release tag such as 4.21.0, not '$BRANCH'."
+                      echo "::error::The sandbox job runs against Give's develop branch, a release/ branch or a release tag such as 4.21.0, not '$BRANCH'."
                       exit 1
                   fi
                   sha=$(gh api "repos/impress-org/givewp/commits/$ref" --jq .sha 2>/dev/null) || { echo "::error::Give has no $ref."; exit 1; }
@@ -706,6 +708,12 @@ jobs:
                   done
                   unset SECRET_0 SECRET_1 SECRET_2 SECRET_3 SECRET_4 SECRET_5 SECRET_6 SECRET_7 SECRET_8 SECRET_9
                   npx playwright test --project=chromium --project=gateways "tests/e2e/$SLUG/"
+
+            # A failing test writes error-context.md, a text snapshot of the page, even with recording
+            # off. A sandbox run's page can show a key, and a public add-on's artifacts are public.
+            - name: Remove page snapshots from the results
+              if: failure()
+              run: find give/artifacts/test-results -name error-context.md -delete 2>/dev/null || true
 
             - name: Upload artifacts on failure
               uses: actions/upload-artifact@v7
