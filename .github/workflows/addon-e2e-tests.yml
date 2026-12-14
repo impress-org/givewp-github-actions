@@ -581,47 +581,49 @@ jobs:
 
         steps:
             # Fails before the build and wp-env, naming the environment, when a key is missing or is
-            # not one of the secrets this workflow declares. It prints names, never values.
+            # not one of the secrets this workflow declares. It sees only whether each key is set, never
+            # its value, and prints names only.
             - name: Check the gateway sandbox secrets
               env:
                   ENVIRONMENT: ${{ inputs.sandbox_environment }}
                   NAMES: ${{ needs.sandbox-plan.outputs.names }}
-                  GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY }}
-                  GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY }}
-                  GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID }}
-                  GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID }}
-                  GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET }}
-                  GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID }}
-                  GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL }}
-                  GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD }}
-                  GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID }}
-                  GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY }}
-                  GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY }}
-                  GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID }}
-                  GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY }}
-                  GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY }}
-                  GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID }}
-                  GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID }}
-                  GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY }}
-                  GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY }}
-                  GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN }}
-                  GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET }}
-                  GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID }}
-                  GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY }}
-                  GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE }}
-                  GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY }}
-                  GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY }}
-                  GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID }}
-                  GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET }}
-                  GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID }}
-                  GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
-                  GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID }}
-                  GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID }}
-                  GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET }}
+                  HAS_GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY != '' }}
+                  HAS_GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET != '' }}
+                  HAS_GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL != '' }}
+                  HAS_GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD != '' }}
+                  HAS_GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID != '' }}
+                  HAS_GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY != '' }}
+                  HAS_GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY != '' }}
+                  HAS_GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY != '' }}
+                  HAS_GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY != '' }}
+                  HAS_GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN != '' }}
+                  HAS_GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET != '' }}
+                  HAS_GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY != '' }}
+                  HAS_GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE != '' }}
+                  HAS_GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY != '' }}
+                  HAS_GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID != '' }}
+                  HAS_GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET != '' }}
+                  HAS_GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID != '' }}
+                  HAS_GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN != '' }}
+                  HAS_GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID != '' }}
+                  HAS_GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID != '' }}
+                  HAS_GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET != '' }}
               run: |
                   set -f
                   for name in $NAMES; do
-                      [ -n "${!name:-}" ] || { echo "::error::$name is not set in the $ENVIRONMENT environment, or the caller does not pass it."; exit 1; }
+                      has="HAS_$name"
+                      [ "${!has:-}" = true ] || { echo "::error::$name is not set in the $ENVIRONMENT environment, or the caller does not pass it."; exit 1; }
                   done
 
             - name: Check out Give ${{ inputs.givewp_branch || 'develop' }}
