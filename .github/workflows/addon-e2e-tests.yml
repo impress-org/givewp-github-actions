@@ -13,6 +13,17 @@ name: Addon E2E Tests
 # is public. When the caller names its gateway sandbox secrets, the sandbox job runs the add-on's own
 # specs with them, and only that job, through the caller's environment, can read them.
 #
+# Callers pass each sandbox secret explicitly, under its own name, and never use `secrets: inherit`,
+# which would hand this workflow every repository and organization secret the caller can read:
+#
+#     secrets:
+#         GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
+#
+# GitHub resolves a secret passed this way from the environment the sandbox job names, even though
+# the calling job cannot name one. Its docs promise that only for a secret passed under its own name,
+# so the names are declared here one by one, as give-qa's catalog.yml lists them, rather than as
+# numbered slots a caller would rename its secrets into.
+#
 # Give's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
 # add-on. Specs the add-on keeps in its own `tests/e2e/` run in the same suite, against the same site,
 # importing Give's helpers as `@givewp/e2e-utils/<file>`.
@@ -57,6 +68,72 @@ on:
                 required: false
                 type: string
                 default: ""
+        # Every gateway sandbox secret in give-qa's catalog.yml. A new gateway's names go here too.
+        secrets:
+            GIVE_E2E_STRIPE_PUBLISHABLE_KEY:
+                required: false
+            GIVE_E2E_STRIPE_SECRET_KEY:
+                required: false
+            GIVE_E2E_STRIPE_ACCOUNT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_CLIENT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_CLIENT_SECRET:
+                required: false
+            GIVE_E2E_PAYPAL_MERCHANT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_BUYER_EMAIL:
+                required: false
+            GIVE_E2E_PAYPAL_BUYER_PASSWORD:
+                required: false
+            GIVE_E2E_AUTHNET_API_LOGIN_ID:
+                required: false
+            GIVE_E2E_AUTHNET_TRANSACTION_KEY:
+                required: false
+            GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY:
+                required: false
+            GIVE_E2E_BLINK_MERCHANT_ID:
+                required: false
+            GIVE_E2E_BLINK_API_KEY:
+                required: false
+            GIVE_E2E_BLINK_SECRET_KEY:
+                required: false
+            GIVE_E2E_BRAINTREE_MERCHANT_ID:
+                required: false
+            GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID:
+                required: false
+            GIVE_E2E_BRAINTREE_PUBLIC_KEY:
+                required: false
+            GIVE_E2E_BRAINTREE_PRIVATE_KEY:
+                required: false
+            GIVE_E2E_GOCARDLESS_ACCESS_TOKEN:
+                required: false
+            GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET:
+                required: false
+            GIVE_E2E_PAYFAST_MERCHANT_ID:
+                required: false
+            GIVE_E2E_PAYFAST_MERCHANT_KEY:
+                required: false
+            GIVE_E2E_PAYFAST_PASSPHRASE:
+                required: false
+            GIVE_E2E_PAYSTACK_PUBLIC_KEY:
+                required: false
+            GIVE_E2E_PAYSTACK_SECRET_KEY:
+                required: false
+            GIVE_E2E_RAZORPAY_KEY_ID:
+                required: false
+            GIVE_E2E_RAZORPAY_KEY_SECRET:
+                required: false
+            GIVE_E2E_SQUARE_APPLICATION_ID:
+                required: false
+            GIVE_E2E_SQUARE_ACCESS_TOKEN:
+                required: false
+            GIVE_E2E_SQUARE_LOCATION_ID:
+                required: false
+            GIVE_E2E_PLAID_CLIENT_ID:
+                required: false
+            GIVE_E2E_PLAID_SECRET:
+                required: false
 
 # A new push to a pull request cancels the run still going for the older commit. Every other run
 # gets a group of its own from its run id, so it is never cancelled. github.workflow is the caller's
@@ -466,24 +543,19 @@ jobs:
                   fi
                   sha=$(gh api "repos/impress-org/givewp/commits/$ref" --jq .sha 2>/dev/null) || { echo "::error::Give has no $ref."; exit 1; }
 
-                  # Give's playwright.config.ts turns off video, screenshots and traces when gateway keys
-                  # are in the environment. A version without that would record them into the artifacts.
-                  gh api -H 'Accept: application/vnd.github.raw' "repos/impress-org/givewp/contents/playwright.config.ts?ref=$sha" | grep -q RECORDS_PAGES ||
-                      { echo "::error::Give $BRANCH records pages in runs with gateway keys; use develop or a newer release."; exit 1; }
-
-                  # Only GIVE_E2E_ names, so no input can hand the job another secret the caller inherits.
-                  # The sandbox job reads them by position, ten at most, padded with empty names.
+                  # Only GIVE_E2E_ names, ten at most. The sandbox job checks each is one of the secrets
+                  # this workflow declares and that the caller passed it.
                   set -f
                   read -ra names <<< "$NAMES"
+                  [ "${#names[@]}" -gt 0 ] || { echo "::error::No gateway secret names."; exit 1; }
                   for name in "${names[@]}"; do
                       [[ "$name" =~ ^GIVE_E2E_[A-Z0-9_]+$ ]] || { echo "::error::Not a gateway sandbox secret name: '$name'"; exit 1; }
                   done
                   [ "${#names[@]}" -le 10 ] || { echo "::error::At most ten gateway secrets."; exit 1; }
-                  while [ "${#names[@]}" -lt 10 ]; do names+=(""); done
 
                   echo "Give $BRANCH is $sha"
                   echo "sha=$sha" >> "$GITHUB_OUTPUT"
-                  echo "names=$(printf '%s\n' "${names[@]}" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+                  echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
 
     # The add-on's own specs with its gateway's sandbox keys, against the Give commit the plan
     # resolved, built from source. Only this job names an environment, so only it can read the keys,
@@ -508,27 +580,48 @@ jobs:
             contents: read
 
         steps:
-            # Fails before the build and wp-env, naming the environment, when a key is missing.
+            # Fails before the build and wp-env, naming the environment, when a key is missing or is
+            # not one of the secrets this workflow declares. It prints names, never values.
             - name: Check the gateway sandbox secrets
               env:
                   ENVIRONMENT: ${{ inputs.sandbox_environment }}
                   NAMES: ${{ needs.sandbox-plan.outputs.names }}
-                  SECRET_0: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[0]] }}
-                  SECRET_1: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[1]] }}
-                  SECRET_2: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[2]] }}
-                  SECRET_3: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[3]] }}
-                  SECRET_4: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[4]] }}
-                  SECRET_5: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[5]] }}
-                  SECRET_6: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[6]] }}
-                  SECRET_7: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[7]] }}
-                  SECRET_8: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[8]] }}
-                  SECRET_9: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[9]] }}
+                  GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY }}
+                  GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY }}
+                  GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET }}
+                  GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID }}
+                  GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL }}
+                  GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD }}
+                  GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID }}
+                  GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY }}
+                  GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY }}
+                  GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID }}
+                  GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY }}
+                  GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID }}
+                  GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY }}
+                  GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY }}
+                  GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN }}
+                  GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET }}
+                  GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID }}
+                  GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY }}
+                  GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE }}
+                  GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY }}
+                  GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY }}
+                  GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID }}
+                  GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET }}
+                  GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID }}
+                  GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
+                  GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID }}
+                  GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID }}
+                  GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET }}
               run: |
-                  i=0
-                  for name in $(jq -r '.[]' <<< "$NAMES"); do
-                      slot="SECRET_$i"
-                      [ -n "${!slot}" ] || { echo "::error::$name is not set in the $ENVIRONMENT environment."; exit 1; }
-                      i=$((i + 1))
+                  set -f
+                  for name in $NAMES; do
+                      [ -n "${!name:-}" ] || { echo "::error::$name is not set in the $ENVIRONMENT environment, or the caller does not pass it."; exit 1; }
                   done
 
             - name: Check out Give ${{ inputs.givewp_branch || 'develop' }}
@@ -681,33 +774,66 @@ jobs:
               working-directory: give
               run: npx playwright install chromium --with-deps
 
+            # Give's config, with video, screenshots and traces off for the whole run and in every
+            # project, whatever the key names. It sits in the checkout, which the site never serves,
+            # so relative paths in Give's config resolve as they do there.
+            - name: Turn off page recording
+              working-directory: give
+              run: |
+                  printf '%s\n' \
+                      "import config from './playwright.config';" \
+                      "const off = {video: 'off', screenshot: 'off', trace: 'off'} as const;" \
+                      'export default {' \
+                      '    ...config,' \
+                      '    use: {...config.use, ...off},' \
+                      '    projects: (config.projects ?? []).map((project) => ({...project, use: {...project.use, ...off}})),' \
+                      '};' > playwright.sandbox.config.ts
+
             # Only the add-on's own specs: untagged ones in the chromium project, @gateway ones in the
-            # gateways project, so each runs once. The keys reach Playwright under their own names, which
-            # is also what turns off recording in Give's config. GitHub masks each one in the log.
+            # gateways project, so each runs once. Only the named keys reach Playwright, under their own
+            # names. GitHub masks each one in the log.
             - name: Run the add-on's sandbox specs
               working-directory: give
               env:
                   SLUG: ${{ inputs.addon_slug }}
                   NAMES: ${{ needs.sandbox-plan.outputs.names }}
-                  SECRET_0: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[0]] }}
-                  SECRET_1: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[1]] }}
-                  SECRET_2: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[2]] }}
-                  SECRET_3: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[3]] }}
-                  SECRET_4: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[4]] }}
-                  SECRET_5: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[5]] }}
-                  SECRET_6: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[6]] }}
-                  SECRET_7: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[7]] }}
-                  SECRET_8: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[8]] }}
-                  SECRET_9: ${{ secrets[fromJSON(needs.sandbox-plan.outputs.names)[9]] }}
+                  GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY }}
+                  GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY }}
+                  GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET }}
+                  GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID }}
+                  GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL }}
+                  GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD }}
+                  GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID }}
+                  GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY }}
+                  GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY }}
+                  GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID }}
+                  GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY }}
+                  GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID }}
+                  GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY }}
+                  GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY }}
+                  GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN }}
+                  GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET }}
+                  GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID }}
+                  GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY }}
+                  GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE }}
+                  GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY }}
+                  GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY }}
+                  GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID }}
+                  GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET }}
+                  GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID }}
+                  GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
+                  GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID }}
+                  GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID }}
+                  GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET }}
               run: |
-                  i=0
-                  for name in $(jq -r '.[]' <<< "$NAMES"); do
-                      slot="SECRET_$i"
-                      export "$name=${!slot}"
-                      i=$((i + 1))
+                  for var in $(compgen -e | grep '^GIVE_E2E_'); do
+                      [[ " $NAMES " == *" $var "* ]] || unset "$var"
                   done
-                  unset SECRET_0 SECRET_1 SECRET_2 SECRET_3 SECRET_4 SECRET_5 SECRET_6 SECRET_7 SECRET_8 SECRET_9
-                  npx playwright test --project=chromium --project=gateways "tests/e2e/$SLUG/"
+                  npx playwright test -c playwright.sandbox.config.ts --project=chromium --project=gateways "tests/e2e/$SLUG/"
 
             # A failing test writes error-context.md, a text snapshot of the page, even with recording
             # off. A sandbox run's page can show a key, and a public add-on's artifacts are public.
