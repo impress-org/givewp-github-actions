@@ -9,7 +9,20 @@ name: Addon E2E Tests
 # asset) and against `givewp_branch` built from source. The specs always come from a Give checkout
 # of the same version, so a spec never tests a feature the plugin under it does not have.
 #
-# Nothing here needs a secret: the caller's GITHUB_TOKEN checks out the add-on, and Give's repository is public.
+# The e2e job needs no secret: the caller's GITHUB_TOKEN checks out the add-on, and Give's repository
+# is public. When the caller names its gateway sandbox secrets, the sandbox job runs the add-on's own
+# specs with them, and only that job, through the caller's environment, can read them.
+#
+# Callers pass each sandbox secret explicitly, under its own name, and never use `secrets: inherit`,
+# which would hand this workflow every repository and organization secret the caller can read:
+#
+#     secrets:
+#         GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
+#
+# GitHub resolves a secret passed this way from the environment the sandbox job names, even though
+# the calling job cannot name one. Its docs promise that only for a secret passed under its own name,
+# so the names are declared here one by one, as give-qa's catalog.yml lists them, rather than as
+# numbered slots a caller would rename its secrets into.
 #
 # Give's `tests/e2e/addon-<slug>.spec.ts`, when there is one, runs because E2E_ADDONS names the
 # add-on. Specs the add-on keeps in its own `tests/e2e/` run in the same suite, against the same site,
@@ -45,6 +58,82 @@ on:
                 required: false
                 type: boolean
                 default: true
+            gateway_secrets:
+                description: "Names of the caller's gateway sandbox secrets, space separated (e.g. GIVE_E2E_SQUARE_APPLICATION_ID GIVE_E2E_SQUARE_ACCESS_TOKEN). Empty runs no sandbox job"
+                required: false
+                type: string
+                default: ""
+            sandbox_environment:
+                description: "The caller's environment that holds those secrets: qa-sandbox-nightly or qa-sandbox-pr"
+                required: false
+                type: string
+                default: ""
+        # Every gateway sandbox secret in give-qa's catalog.yml. A new gateway's names go here too.
+        secrets:
+            GIVE_E2E_STRIPE_PUBLISHABLE_KEY:
+                required: false
+            GIVE_E2E_STRIPE_SECRET_KEY:
+                required: false
+            GIVE_E2E_STRIPE_ACCOUNT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_CLIENT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_CLIENT_SECRET:
+                required: false
+            GIVE_E2E_PAYPAL_MERCHANT_ID:
+                required: false
+            GIVE_E2E_PAYPAL_BUYER_EMAIL:
+                required: false
+            GIVE_E2E_PAYPAL_BUYER_PASSWORD:
+                required: false
+            GIVE_E2E_AUTHNET_API_LOGIN_ID:
+                required: false
+            GIVE_E2E_AUTHNET_TRANSACTION_KEY:
+                required: false
+            GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY:
+                required: false
+            GIVE_E2E_BLINK_MERCHANT_ID:
+                required: false
+            GIVE_E2E_BLINK_API_KEY:
+                required: false
+            GIVE_E2E_BLINK_SECRET_KEY:
+                required: false
+            GIVE_E2E_BRAINTREE_MERCHANT_ID:
+                required: false
+            GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID:
+                required: false
+            GIVE_E2E_BRAINTREE_PUBLIC_KEY:
+                required: false
+            GIVE_E2E_BRAINTREE_PRIVATE_KEY:
+                required: false
+            GIVE_E2E_GOCARDLESS_ACCESS_TOKEN:
+                required: false
+            GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET:
+                required: false
+            GIVE_E2E_PAYFAST_MERCHANT_ID:
+                required: false
+            GIVE_E2E_PAYFAST_MERCHANT_KEY:
+                required: false
+            GIVE_E2E_PAYFAST_PASSPHRASE:
+                required: false
+            GIVE_E2E_PAYSTACK_PUBLIC_KEY:
+                required: false
+            GIVE_E2E_PAYSTACK_SECRET_KEY:
+                required: false
+            GIVE_E2E_RAZORPAY_KEY_ID:
+                required: false
+            GIVE_E2E_RAZORPAY_KEY_SECRET:
+                required: false
+            GIVE_E2E_SQUARE_APPLICATION_ID:
+                required: false
+            GIVE_E2E_SQUARE_ACCESS_TOKEN:
+                required: false
+            GIVE_E2E_SQUARE_LOCATION_ID:
+                required: false
+            GIVE_E2E_PLAID_CLIENT_ID:
+                required: false
+            GIVE_E2E_PLAID_SECRET:
+                required: false
 
 # A new push to a pull request cancels the run still going for the older commit. Every other run
 # gets a group of its own from its run id, so it is never cancelled. github.workflow is the caller's
@@ -409,5 +498,356 @@ jobs:
                   name: e2e-artifacts-${{ inputs.addon_slug }}-${{ matrix.givewp }}
                   # Not all of artifacts/: that directory also holds the storage state, which carries
                   # the logged-in admin cookie for the wp-env site.
+                  path: give/artifacts/test-results/
+                  retention-days: 7
+
+    # Everything the sandbox job is given is checked here, in a job that can read no secret, so a
+    # bad input fails before anyone is asked to approve the environment. The Give ref has to be
+    # develop, a release branch or a release tag, which only people with push access to Give can
+    # write: a pull request ref or any other branch would run code nobody reviewed with the keys. It
+    # is resolved to a commit here, and the sandbox job checks out that commit, not the name.
+    sandbox-plan:
+        name: Plan the gateway sandbox run
+        if: inputs.gateway_secrets != ''
+        runs-on: ubuntu-latest
+
+        permissions:
+            contents: read
+
+        outputs:
+            sha: ${{ steps.plan.outputs.sha }}
+            names: ${{ steps.plan.outputs.names }}
+
+        steps:
+            - id: plan
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  BRANCH: ${{ inputs.givewp_branch || 'develop' }}
+                  ENVIRONMENT: ${{ inputs.sandbox_environment }}
+                  NAMES: ${{ inputs.gateway_secrets }}
+              run: |
+                  case "$ENVIRONMENT" in
+                      qa-sandbox-nightly | qa-sandbox-pr) ;;
+                      *) echo "::error::sandbox_environment must be qa-sandbox-nightly or qa-sandbox-pr."; exit 1 ;;
+                  esac
+
+                  if [ "$BRANCH" = develop ]; then
+                      ref=refs/heads/develop
+                  elif [[ "$BRANCH" =~ ^release/[A-Za-z0-9._-]+$ ]]; then
+                      ref="refs/heads/$BRANCH"
+                  elif [[ "$BRANCH" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+                      ref="refs/tags/$BRANCH"
+                  else
+                      echo "::error::The sandbox job runs against Give's develop branch, a release/ branch or a release tag such as 4.21.0, not '$BRANCH'."
+                      exit 1
+                  fi
+                  sha=$(gh api "repos/impress-org/givewp/commits/$ref" --jq .sha 2>/dev/null) || { echo "::error::Give has no $ref."; exit 1; }
+
+                  # Only GIVE_E2E_ names, ten at most. The sandbox job checks each is one of the secrets
+                  # this workflow declares and that the caller passed it.
+                  set -f
+                  read -ra names <<< "$NAMES"
+                  [ "${#names[@]}" -gt 0 ] || { echo "::error::No gateway secret names."; exit 1; }
+                  for name in "${names[@]}"; do
+                      [[ "$name" =~ ^GIVE_E2E_[A-Z0-9_]+$ ]] || { echo "::error::Not a gateway sandbox secret name: '$name'"; exit 1; }
+                  done
+                  [ "${#names[@]}" -le 10 ] || { echo "::error::At most ten gateway secrets."; exit 1; }
+
+                  echo "Give $BRANCH is $sha"
+                  echo "sha=$sha" >> "$GITHUB_OUTPUT"
+                  echo "names=${names[*]}" >> "$GITHUB_OUTPUT"
+
+    # The add-on's own specs with its gateway's sandbox keys, against the Give commit the plan
+    # resolved, built from source. Only this job names an environment, so only it can read the keys,
+    # and the caller's environment rules decide when it runs: default branch only for nightly, an
+    # approval for a pull request. The keys go to the test step alone, never to a step that builds
+    # or starts anything.
+    #
+    # The site runs PHP, and the runner runs Give's node_modules and specs next, with the keys in its
+    # environment. So wp-env maps clean copies of both plugins, without node_modules or tests, from a
+    # directory the runner never runs anything from, rather than the checkout.
+    sandbox:
+        name: e2e (gateway sandbox)
+        needs: [build, sandbox-plan]
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+        environment: ${{ inputs.sandbox_environment }}
+
+        env:
+            HTTPS_URL: https://localhost:8443
+            CADDY_IMAGE: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+
+        permissions:
+            contents: read
+
+        steps:
+            # Fails before the build and wp-env, naming the environment, when a key is missing or is
+            # not one of the secrets this workflow declares. It sees only whether each key is set, never
+            # its value, and prints names only.
+            - name: Check the gateway sandbox secrets
+              env:
+                  ENVIRONMENT: ${{ inputs.sandbox_environment }}
+                  NAMES: ${{ needs.sandbox-plan.outputs.names }}
+                  HAS_GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY != '' }}
+                  HAS_GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET != '' }}
+                  HAS_GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL != '' }}
+                  HAS_GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD != '' }}
+                  HAS_GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID != '' }}
+                  HAS_GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY != '' }}
+                  HAS_GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY != '' }}
+                  HAS_GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY != '' }}
+                  HAS_GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY != '' }}
+                  HAS_GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY != '' }}
+                  HAS_GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN != '' }}
+                  HAS_GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET != '' }}
+                  HAS_GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID != '' }}
+                  HAS_GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY != '' }}
+                  HAS_GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE != '' }}
+                  HAS_GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY != '' }}
+                  HAS_GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY != '' }}
+                  HAS_GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID != '' }}
+                  HAS_GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET != '' }}
+                  HAS_GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID != '' }}
+                  HAS_GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN != '' }}
+                  HAS_GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID != '' }}
+                  HAS_GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID != '' }}
+                  HAS_GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET != '' }}
+              run: |
+                  set -f
+                  for name in $NAMES; do
+                      has="HAS_$name"
+                      [ "${!has:-}" = true ] || { echo "::error::$name is not set in the $ENVIRONMENT environment, or the caller does not pass it."; exit 1; }
+                  done
+
+            - name: Check out Give ${{ inputs.givewp_branch || 'develop' }}
+              uses: actions/checkout@v7
+              with:
+                  repository: impress-org/givewp
+                  ref: ${{ needs.sandbox-plan.outputs.sha }}
+                  path: give
+                  persist-credentials: false
+
+            - name: Start Docker
+              run: sudo systemctl start docker && timeout 60 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+
+            - name: Set Up PHP
+              uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+              with:
+                  php-version: 7.4
+                  coverage: none
+              env:
+                  use_builds_cache: true
+
+            - name: Install composer dependencies for Give Core
+              uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+              with:
+                  working-directory: give
+                  composer-options: --no-dev
+
+            - name: Setup Node
+              uses: actions/setup-node@v7
+              with:
+                  node-version-file: give/.nvmrc
+                  cache: npm
+                  cache-dependency-path: give/package-lock.json
+
+            - name: Install Give's Node dependencies
+              working-directory: give
+              run: npm ci --prefer-offline --no-audit --no-fund
+
+            - name: Build Give assets
+              working-directory: give
+              run: npm run build
+
+            - name: Download the add-on
+              uses: actions/download-artifact@v8
+              with:
+                  name: addon-e2e-build-${{ inputs.addon_slug }}
+                  path: ${{ runner.temp }}/build
+
+            - name: Download the wordpress.org plugins
+              if: inputs.wordpress_plugins != ''
+              env:
+                  WORDPRESS_PLUGINS: ${{ inputs.wordpress_plugins }}
+              run: |
+                  mkdir -p "$RUNNER_TEMP/site/wordpress-plugins"
+                  set -f
+                  for slug in ${WORDPRESS_PLUGINS//,/ }; do
+                      [[ "$slug" =~ ^[a-z0-9-]+$ ]] || { echo "::error::Not a wordpress.org plugin slug: '$slug'"; exit 1; }
+                      [ "$slug" != give ] || { echo "::error::Give is already installed; leave give out of wordpress_plugins."; exit 1; }
+                      curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/$slug.zip" "https://downloads.wordpress.org/plugin/$slug.latest-stable.zip"
+                      unzip -q "$RUNNER_TEMP/$slug.zip" -d "$RUNNER_TEMP/site/wordpress-plugins"
+                      [ -d "$RUNNER_TEMP/site/wordpress-plugins/$slug" ] || { echo "::error::$slug.latest-stable.zip did not unpack to $slug/"; exit 1; }
+                      echo "$RUNNER_TEMP/site/wordpress-plugins/$slug" >> "$RUNNER_TEMP/wordpress-plugins.txt"
+                  done
+
+            # The e2e job's site, with the plugins copied under $RUNNER_TEMP/site. The add-on's specs
+            # go into the Give checkout, which the site never sees.
+            - name: Install the add-on next to Give
+              working-directory: give
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+                  HTTPS: ${{ inputs.https }}
+              run: |
+                  site="$RUNNER_TEMP/site"
+                  mkdir -p "$site/plugins" "$site/mu-plugins"
+                  rsync -a --exclude=/.git --exclude=/node_modules --exclude=/tests --exclude=/artifacts ./ "$site/plugins/give/"
+                  rsync -a --exclude=/node_modules --exclude=/tests "$RUNNER_TEMP/build/plugins/$SLUG/" "$site/plugins/$SLUG/"
+
+                  printf '%s\n' \
+                      '<?php' \
+                      '/*' \
+                      ' * Keeps WooCommerce from arming its setup-wizard redirect on first activation. See' \
+                      ' * addon-e2e-tests.yml in givewp-github-actions.' \
+                      ' */' \
+                      "add_filter('woocommerce_prevent_automatic_wizard_redirect', '__return_true');" > "$site/mu-plugins/addon-e2e.php"
+
+                  if [ "$HTTPS" = true ]; then
+                      printf '%s\n' \
+                          '<?php' \
+                          '/*' \
+                          ' * Caddy terminates TLS in front of wp-env and forwards plain HTTP. See' \
+                          ' * addon-e2e-tests.yml in givewp-github-actions.' \
+                          ' */' \
+                          "if ((\$_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') {" \
+                          "    \$_SERVER['HTTPS'] = 'on';" \
+                          '}' \
+                          "remove_filter('option_home', '_config_wp_home');" \
+                          "remove_filter('option_siteurl', '_config_wp_siteurl');" \
+                          "add_filter('option_home', function () { return '$HTTPS_URL'; });" \
+                          "add_filter('option_siteurl', function () { return '$HTTPS_URL'; });" > "$site/mu-plugins/addon-e2e-https.php"
+                      content_url="$HTTPS_URL/wp-content"
+                  fi
+
+                  touch "$RUNNER_TEMP/wordpress-plugins.txt"
+                  jq -n --arg givewp "$site/plugins/give" --arg addon "$site/plugins/$SLUG" --arg mu "$site/mu-plugins" --arg content_url "${content_url:-}" --rawfile wporg "$RUNNER_TEMP/wordpress-plugins.txt" \
+                      '{
+                          plugins: ([$givewp] + ($wporg | split("\n") | map(select(. != ""))) + [$addon]),
+                          mappings: {"wp-content/mu-plugins": $mu},
+                          config: ({WP_DEBUG_DISPLAY: false} + (if $content_url != "" then {WP_CONTENT_URL: $content_url} else {} end))
+                      }' > .wp-env.override.json
+                  cat .wp-env.override.json
+                  echo "E2E_ADDONS=$SLUG" >> "$GITHUB_ENV"
+
+                  [ -d "$RUNNER_TEMP/build/e2e" ] || { echo "::error::The add-on has no tests/e2e specs to run with its sandbox keys."; exit 1; }
+                  [ -d tests/e2e-utils ] || { echo "::error::This Give version has no tests/e2e-utils for the add-on's specs."; exit 1; }
+                  cp -R "$RUNNER_TEMP/build/e2e" "tests/e2e/$SLUG"
+                  echo "Add-on specs: $(cd "tests/e2e/$SLUG" && find . -name '*.spec.ts' | tr '\n' ' ')"
+
+            - name: Start WordPress environment
+              working-directory: give
+              run: npx wp-env start
+
+            - name: Check the add-on and its plugins are active
+              working-directory: give
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+                  WORDPRESS_PLUGINS: ${{ inputs.wordpress_plugins }}
+              run: |
+                  read -ra plugins <<< "${WORDPRESS_PLUGINS//,/ }"
+                  npx wp-env run cli wp plugin activate "$SLUG" "${plugins[@]}"
+
+            - name: Serve the site over HTTPS
+              if: inputs.https
+              working-directory: give
+              run: |
+                  port=$(jq -r '.port // 8888' .wp-env.json)
+                  docker run -d --name addon-e2e-caddy --network host "$CADDY_IMAGE" \
+                      caddy reverse-proxy --from "$HTTPS_URL" --to "localhost:$port" --internal-certs --disable-redirects
+                  ca="$RUNNER_TEMP/caddy-root.crt"
+                  for _ in $(seq 60); do
+                      docker exec addon-e2e-caddy cat /data/caddy/pki/authorities/local/root.crt > "$ca" 2>/dev/null &&
+                          curl -fsSL --proto-redir =https --cacert "$ca" -o /dev/null "$HTTPS_URL/wp-admin/" && break
+                      sleep 1
+                  done
+                  curl -fsSL --proto-redir =https --cacert "$ca" -o /dev/null -w 'WordPress answers at %{url_effective}\n' "$HTTPS_URL/wp-admin/" ||
+                      { docker logs addon-e2e-caddy; exit 1; }
+                  echo "WP_BASE_URL=$HTTPS_URL" >> "$GITHUB_ENV"
+                  echo "NODE_EXTRA_CA_CERTS=$ca" >> "$GITHUB_ENV"
+
+            - name: Install Playwright browsers
+              working-directory: give
+              run: npx playwright install chromium --with-deps
+
+            # Give's config, with video, screenshots and traces off for the whole run and in every
+            # project, whatever the key names. It sits in the checkout, which the site never serves,
+            # so relative paths in Give's config resolve as they do there.
+            - name: Turn off page recording
+              working-directory: give
+              run: |
+                  printf '%s\n' \
+                      "import config from './playwright.config';" \
+                      "const off = {video: 'off', screenshot: 'off', trace: 'off'} as const;" \
+                      'export default {' \
+                      '    ...config,' \
+                      '    use: {...config.use, ...off},' \
+                      '    projects: (config.projects ?? []).map((project) => ({...project, use: {...project.use, ...off}})),' \
+                      '};' > playwright.sandbox.config.ts
+
+            # Only the add-on's own specs: untagged ones in the chromium project, @gateway ones in the
+            # gateways project, so each runs once. Only the named keys reach Playwright, under their own
+            # names. GitHub masks each one in the log.
+            - name: Run the add-on's sandbox specs
+              working-directory: give
+              env:
+                  SLUG: ${{ inputs.addon_slug }}
+                  NAMES: ${{ needs.sandbox-plan.outputs.names }}
+                  GIVE_E2E_STRIPE_PUBLISHABLE_KEY: ${{ secrets.GIVE_E2E_STRIPE_PUBLISHABLE_KEY }}
+                  GIVE_E2E_STRIPE_SECRET_KEY: ${{ secrets.GIVE_E2E_STRIPE_SECRET_KEY }}
+                  GIVE_E2E_STRIPE_ACCOUNT_ID: ${{ secrets.GIVE_E2E_STRIPE_ACCOUNT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_ID: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_ID }}
+                  GIVE_E2E_PAYPAL_CLIENT_SECRET: ${{ secrets.GIVE_E2E_PAYPAL_CLIENT_SECRET }}
+                  GIVE_E2E_PAYPAL_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYPAL_MERCHANT_ID }}
+                  GIVE_E2E_PAYPAL_BUYER_EMAIL: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_EMAIL }}
+                  GIVE_E2E_PAYPAL_BUYER_PASSWORD: ${{ secrets.GIVE_E2E_PAYPAL_BUYER_PASSWORD }}
+                  GIVE_E2E_AUTHNET_API_LOGIN_ID: ${{ secrets.GIVE_E2E_AUTHNET_API_LOGIN_ID }}
+                  GIVE_E2E_AUTHNET_TRANSACTION_KEY: ${{ secrets.GIVE_E2E_AUTHNET_TRANSACTION_KEY }}
+                  GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY: ${{ secrets.GIVE_E2E_AUTHNET_PUBLIC_CLIENT_KEY }}
+                  GIVE_E2E_BLINK_MERCHANT_ID: ${{ secrets.GIVE_E2E_BLINK_MERCHANT_ID }}
+                  GIVE_E2E_BLINK_API_KEY: ${{ secrets.GIVE_E2E_BLINK_API_KEY }}
+                  GIVE_E2E_BLINK_SECRET_KEY: ${{ secrets.GIVE_E2E_BLINK_SECRET_KEY }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ID }}
+                  GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID: ${{ secrets.GIVE_E2E_BRAINTREE_MERCHANT_ACCOUNT_ID }}
+                  GIVE_E2E_BRAINTREE_PUBLIC_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PUBLIC_KEY }}
+                  GIVE_E2E_BRAINTREE_PRIVATE_KEY: ${{ secrets.GIVE_E2E_BRAINTREE_PRIVATE_KEY }}
+                  GIVE_E2E_GOCARDLESS_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_GOCARDLESS_ACCESS_TOKEN }}
+                  GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET: ${{ secrets.GIVE_E2E_GOCARDLESS_WEBHOOK_SECRET }}
+                  GIVE_E2E_PAYFAST_MERCHANT_ID: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_ID }}
+                  GIVE_E2E_PAYFAST_MERCHANT_KEY: ${{ secrets.GIVE_E2E_PAYFAST_MERCHANT_KEY }}
+                  GIVE_E2E_PAYFAST_PASSPHRASE: ${{ secrets.GIVE_E2E_PAYFAST_PASSPHRASE }}
+                  GIVE_E2E_PAYSTACK_PUBLIC_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_PUBLIC_KEY }}
+                  GIVE_E2E_PAYSTACK_SECRET_KEY: ${{ secrets.GIVE_E2E_PAYSTACK_SECRET_KEY }}
+                  GIVE_E2E_RAZORPAY_KEY_ID: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_ID }}
+                  GIVE_E2E_RAZORPAY_KEY_SECRET: ${{ secrets.GIVE_E2E_RAZORPAY_KEY_SECRET }}
+                  GIVE_E2E_SQUARE_APPLICATION_ID: ${{ secrets.GIVE_E2E_SQUARE_APPLICATION_ID }}
+                  GIVE_E2E_SQUARE_ACCESS_TOKEN: ${{ secrets.GIVE_E2E_SQUARE_ACCESS_TOKEN }}
+                  GIVE_E2E_SQUARE_LOCATION_ID: ${{ secrets.GIVE_E2E_SQUARE_LOCATION_ID }}
+                  GIVE_E2E_PLAID_CLIENT_ID: ${{ secrets.GIVE_E2E_PLAID_CLIENT_ID }}
+                  GIVE_E2E_PLAID_SECRET: ${{ secrets.GIVE_E2E_PLAID_SECRET }}
+              run: |
+                  for var in $(compgen -e | grep '^GIVE_E2E_'); do
+                      [[ " $NAMES " == *" $var "* ]] || unset "$var"
+                  done
+                  npx playwright test -c playwright.sandbox.config.ts --project=chromium --project=gateways "tests/e2e/$SLUG/"
+
+            # A failing test writes error-context.md, a text snapshot of the page, even with recording
+            # off. A sandbox run's page can show a key, and a public add-on's artifacts are public.
+            - name: Remove page snapshots from the results
+              if: failure()
+              run: find give/artifacts/test-results -name error-context.md -delete 2>/dev/null || true
+
+            - name: Upload artifacts on failure
+              uses: actions/upload-artifact@v7
+              if: failure()
+              with:
+                  name: e2e-artifacts-${{ inputs.addon_slug }}-sandbox
+                  # Not all of artifacts/: that directory also holds the storage state.
                   path: give/artifacts/test-results/
                   retention-days: 7
