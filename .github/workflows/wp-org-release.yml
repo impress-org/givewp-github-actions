@@ -98,7 +98,8 @@ jobs:
     # Records the release in Linear: a release in the shared Give continuous pipeline, holding the
     # Linear issues referenced since the add-on's previous release tag, under the version
     # <repository>@<version>. Skipped when the caller has no LINEAR_ACCESS_KEY secret. Its own job with
-    # continue-on-error, so a Linear outage never fails the deploy run. Pinned to the last commit of stellarwp/plugin-toolbox#44.
+    # continue-on-error, so a Linear outage never fails the deploy run. Pinned to the last commit of
+    # stellarwp/plugin-toolbox#44.
     linear-release:
         name: Record the release in Linear
         runs-on: blacksmith-4vcpu-ubuntu-2404
