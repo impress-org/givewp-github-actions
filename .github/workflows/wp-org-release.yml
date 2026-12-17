@@ -23,7 +23,7 @@ on:
                 type: string
                 required: true
         secrets:
-            # The SVN login comes from the calling repository's live environment, which the release job
+            # The SVN login comes from the calling repository's nx1 environment, which the release job
             # runs in. GitHub uses an environment's secrets over the ones a caller passes, so callers
             # that still pass these keep working.
             SVN_USERNAME:
@@ -42,7 +42,7 @@ jobs:
         runs-on: blacksmith-4vcpu-ubuntu-2404
         # Only release tags can use this environment, so a workflow on any other ref can't read the
         # SVN login.
-        environment: live
+        environment: nx1
 
         steps:
             -   name: Checkout code
