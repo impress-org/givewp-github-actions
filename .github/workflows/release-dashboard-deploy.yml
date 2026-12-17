@@ -65,7 +65,16 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # another version.
 #
 # An add-on calls this file from a thin `release.yml` of its own, dispatched by the dashboard on the
-# release branch with `branch` and `version`:
+# release branch with `branch` and `version`. The `request_id` input and the `run-name` line are
+# optional and recommended. The dashboard sends a new code in `request_id` for each attempt, and when
+# GitHub doesn't return the id of the run it started, it finds the run by that code in its name. A
+# run started by hand has no code and keeps the plain name.
+#
+# Without them the workflow still runs. When GitHub returns the id of the run, nothing changes. When
+# it doesn't, the dashboard lists the runs of this workflow on the release branch that the GitHub App
+# started by dispatch in the two minutes after the dispatch. It links the run when exactly one is
+# listed and no other release is waiting for a run of this workflow on that branch. Otherwise the step
+# fails with links to the runs, and someone checks them and clicks Retry.
 #
 #   on:
 #     workflow_dispatch:
@@ -76,6 +85,11 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 #         version:
 #           required: true
 #           type: string
+#         request_id:
+#           required: false
+#           type: string
+#           default: ''
+#   run-name: ${{ inputs.request_id && format('Release {0} · {1}', inputs.version, inputs.request_id) || format('Release {0}', inputs.version) }}
 #   jobs:
 #     deploy:
 #       uses: impress-org/givewp-github-actions/.github/workflows/release-dashboard-deploy.yml@master
