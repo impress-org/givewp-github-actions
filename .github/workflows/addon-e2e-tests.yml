@@ -396,6 +396,12 @@ jobs:
                       ' */' \
                       "add_filter('woocommerce_prevent_automatic_wizard_redirect', '__return_true');" > "$mu/addon-e2e.php"
 
+                  # This folder replaces the mu-plugins Give's .wp-env.json maps, and with it Give's mail
+                  # catcher, so the email specs would skip. The catcher comes from the checkout the specs do.
+                  for catcher in tests/e2e-utils/mu-plugins/givewp-e2e-mail-catcher.php tests/e2e-utils/mail-catcher.php; do
+                      if [ -f "$catcher" ]; then cp "$catcher" "$mu/givewp-e2e-mail-catcher.php"; break; fi
+                  done
+
                   if [ "$HTTPS" = true ]; then
                       printf '%s\n' \
                           '<?php' \
@@ -708,6 +714,11 @@ jobs:
                       ' * addon-e2e-tests.yml in givewp-github-actions.' \
                       ' */' \
                       "add_filter('woocommerce_prevent_automatic_wizard_redirect', '__return_true');" > "$site/mu-plugins/addon-e2e.php"
+
+                  # Replaces Give's own mu-plugins mapping too, so Give's mail catcher comes along.
+                  for catcher in tests/e2e-utils/mu-plugins/givewp-e2e-mail-catcher.php tests/e2e-utils/mail-catcher.php; do
+                      if [ -f "$catcher" ]; then cp "$catcher" "$site/mu-plugins/givewp-e2e-mail-catcher.php"; break; fi
+                  done
 
                   if [ "$HTTPS" = true ]; then
                       printf '%s\n' \
