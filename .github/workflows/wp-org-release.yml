@@ -23,10 +23,13 @@ on:
                 type: string
                 required: true
         secrets:
+            # The SVN login comes from the calling repository's live environment, which the release job
+            # runs in. GitHub uses an environment's secrets over the ones a caller passes, so callers
+            # that still pass these keep working.
             SVN_USERNAME:
-                required: true
+                required: false
             SVN_PASSWORD:
-                required: true
+                required: false
             SLACK_ANNOUNCEMENT_WEBHOOK:
                 required: true
             LINEAR_ACCESS_KEY:
@@ -37,6 +40,9 @@ jobs:
     release:
         name: Build & Release to WordPress.org
         runs-on: blacksmith-4vcpu-ubuntu-2404
+        # Only release tags can use this environment, so a workflow on any other ref can't read the
+        # SVN login.
+        environment: live
 
         steps:
             -   name: Checkout code
