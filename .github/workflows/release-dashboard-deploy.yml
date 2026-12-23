@@ -181,7 +181,7 @@ jobs:
             version: ${{ steps.merge.outputs.version }}
             release-url: ${{ steps.publish.outputs.release-url }}
             published: ${{ steps.publish.outputs.published == 'true' }}
-        runs-on: blacksmith-4vcpu-ubuntu-2404
+        runs-on: ubuntu-24.04
         permissions:
             contents: write # release-merge writes its temporary branches and the merges, release-publish creates the release
             pull-requests: write
