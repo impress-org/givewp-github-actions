@@ -65,16 +65,21 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # another version.
 #
 # An add-on calls this file from a thin `release.yml` of its own, dispatched by the dashboard on the
-# release branch with `branch` and `version`. The `request_id` input and the `run-name` line are
-# optional and recommended. The dashboard sends a new code in `request_id` for each attempt, and when
-# GitHub doesn't return the id of the run it started, it finds the run by that code in its name. A
-# run started by hand has no code and keeps the plain name.
+# release branch with `branch` and `version`. The `request_id` input and the `run-name` line of the
+# example below are optional and recommended.
 #
-# Without them the workflow still runs. When GitHub returns the id of the run, nothing changes. When
-# it doesn't, the dashboard lists the runs of this workflow on the release branch that the GitHub App
-# started by dispatch in the two minutes after the dispatch. It links the run when exactly one is
-# listed and no other release is waiting for a run of this workflow on that branch. Otherwise the step
-# fails with links to the runs, and someone checks them and clicks Retry.
+# When the `release.yml` has both, the dashboard sends a new code in `request_id` for each attempt.
+# If GitHub doesn't return the id of the run that the dashboard started, the dashboard finds the run
+# by that code in the run's name. A run started by hand has no code and keeps the plain name.
+#
+# When the `release.yml` has neither, the workflow still runs, and the dashboard sends no
+# `request_id`. If GitHub returns the id of the run, nothing changes. If GitHub doesn't, the
+# dashboard lists the runs of that `release.yml` on the release branch that its GitHub App started in
+# the two minutes after the dispatch.
+#
+# The dashboard links the run when exactly one is listed and no other release waits for a run of that
+# workflow on that branch. Otherwise the step fails and links the runs. Someone checks them and
+# clicks Retry on the dashboard.
 #
 #   on:
 #     workflow_dispatch:
