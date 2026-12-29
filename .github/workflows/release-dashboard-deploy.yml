@@ -65,7 +65,17 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 # another version.
 #
 # An add-on calls this file from a thin `release.yml` of its own, dispatched by the dashboard on the
-# release branch with `branch` and `version`:
+# release branch with `branch` and `version`. The `request_id` input and the `run-name` line of the
+# example below are optional and recommended.
+#
+# When the `release.yml` has both, the dashboard sends a new code in `request_id` for each attempt.
+# If GitHub doesn't return the id of the run that the dashboard started, the dashboard finds the run
+# by that code in the run's name. A run started by hand has no code and keeps the plain name.
+#
+# When either is missing, the workflow still runs, and the dashboard sends no `request_id`. If GitHub
+# doesn't return the id of the run, the dashboard links a run only when it can be sure which one it
+# is. Otherwise the step fails, and someone checks the runs on GitHub before they click Retry on the
+# dashboard.
 #
 #   on:
 #     workflow_dispatch:
@@ -76,12 +86,23 @@ name: 🚀 Release to GiveWP.com from the release dashboard
 #         version:
 #           required: true
 #           type: string
+#         request_id:
+#           required: false
+#           type: string
+#           default: ''
+#   run-name: ${{ inputs.request_id && format('Release {0} · {1}', inputs.version, inputs.request_id) || format('Release {0}', inputs.version) }}
+#   # One deploy to GiveWP.com at a time.
+#   concurrency:
+#     group: deploy-givewp-com
+#     cancel-in-progress: false
 #   jobs:
 #     deploy:
 #       uses: impress-org/givewp-github-actions/.github/workflows/release-dashboard-deploy.yml@master
 #       with:
 #         plugin_slug: give-recurring
 #         zip_name: give-recurring
+#         # Only for a product with another slug in Herald, as Recurring's has.
+#         herald_slug: give-recurring-donations
 #         branch: ${{ inputs.branch }}
 #         version: ${{ inputs.version }}
 #       secrets: inherit
